@@ -26,6 +26,8 @@ abort "invalid internal service settings" unless
   spec["health"] == "/health" &&
   runtime["kind"] == "container"
 
+production_delivery = { "image" => "ghcr.io/0xda-market/trading-lab", "branch" => "master", "signerWorkflow" => ".github/workflows/deploy-production.yml", "tagPrefix" => "production-" }
+abort "invalid production Trading Lab delivery" unless spec["delivery"] == production_delivery
 abort "Trading Lab must not declare a public origin" if spec.key?("public")
 abort "unexpected Trading Lab environment" unless runtime.fetch("environment") == ["PORT=1927"]
 abort "Trading Lab must take its secrets from Core's envelope" unless runtime["secretsFrom"] == "market-api-production"
@@ -81,7 +83,7 @@ abort "invalid development Trading Lab settings" unless
   dev.dig("runtime", "environment") == ["PORT=1703"] &&
   dev.dig("runtime", "secrets") == ["TRADING_LAB_SERVICE_TOKEN=TRADING_LAB_SERVICE_TOKEN"]
 abort "development Trading Lab delivery" unless dev["delivery"] ==
-  { "image" => "ghcr.io/0xda-market/trading-lab", "branch" => "master", "signerWorkflow" => ".github/workflows/ci.yml" }
+  { "image" => "ghcr.io/0xda-market/trading-lab", "branch" => "master", "signerWorkflow" => ".github/workflows/ci.yml", "mode" => "manual" }
 abort "missing development placement" unless retired_server.dig("spec", "workloads").include?("market-trading-lab-development")
 abort "edge-prod-1 needs an encryption recipient" unless retired_server.dig("spec", "encryptionRecipient").to_s.start_with?("ssh-ed25519 ")
 abort "development Trading Lab must not have a public route" if retired_edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-development" }
@@ -97,7 +99,7 @@ col = collector.fetch("spec")
 abort "collector owner" unless collector.dig("metadata", "owner") == "0xda-market/trading-lab"
 abort "invalid collector settings" unless
   col["deployment"] == "production" && col["network"] == "nilx-candidate" && col["aliases"] == ["market-trading-lab-okx-collector"] &&
-  col["healthKind"] == "process" && !col.key?("public") && !col.key?("delivery") &&
+  col["healthKind"] == "process" && !col.key?("public") && col["delivery"] == production_delivery &&
   col.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab collect-okx]
 abort "collector must take its secrets from Core's envelope" unless col.dig("runtime", "secretsFrom") == "market-api-production"
 abort "collector must hold only the database URL" unless col.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
