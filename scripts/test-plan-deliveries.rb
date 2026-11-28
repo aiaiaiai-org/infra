@@ -6,6 +6,8 @@
 
 require "fileutils"
 require "json"
+require "digest"
+require "yaml"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -233,4 +235,21 @@ expect("collector after current lab", plan(options.dup, "--workload", "market-tr
 expect("watcher waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 0)
 expect("watcher waits for stale lab", plan(options.merge("records" => records.merge("market-trading-lab" => record(13, sha: "c" * 40))), "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 0)
 expect("watcher after current lab", plan(options.dup, "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 1)
+watcher = "market-trading-lab-lead-watcher"
+revision = Digest::SHA256.hexdigest(JSON.generate(YAML.safe_load(market.fetch(watcher))))
+delivered_watcher = record(14)
+delivered_watcher.fetch("payload")["config_revision"] = revision
+with_watcher = options.merge("records" => records.merge(watcher => delivered_watcher))
+expect("watcher skips unchanged config", plan(with_watcher, "--workload", watcher), ok: true, count: 0)
+enabled = market.fetch(watcher).sub("  runtime:\n", "  runtime:\n    environment: [TRADING_LAB_WATCH_LEADERS=CEB867A1A00B6682]\n")
+expect("watcher delivers a changed list with the same image", plan(with_watcher.merge("extra_contracts" => market.merge(watcher => enabled)), "--workload", watcher), ok: true, count: 1)
+disabled = enabled.sub("=CEB867A1A00B6682", "=")
+stopping = plan(with_watcher.merge("records" => { watcher => delivered_watcher }, "extra_contracts" => market.merge(watcher => disabled)), "--workload", watcher)
+expect("watcher stops even when dependencies are missing", stopping, ok: true, count: 1)
+stop_entry = stopping[:deliveries].fetch(0)
+abort("watcher stop must not resolve an image or secrets") unless stop_entry["stop"] && !stop_entry.key?("image") && !stop_entry.key?("secrets")
+stopped = record(15, sha: "", secrets: "")
+stopped["payload"].merge!("image" => "", "config_revision" => stop_entry.fetch("config_revision"))
+expect("watcher does not repeat a successful stop", plan(with_watcher.merge("records" => { watcher => stopped }, "extra_contracts" => market.merge(watcher => disabled)), "--workload", watcher), ok: true, count: 0)
+expect("watcher resumes once the list is restored", plan(options.merge("records" => records.merge(watcher => stopped)), "--workload", watcher), ok: true, count: 1)
 puts "Delivery planner: existing and Market dependency cases passed"

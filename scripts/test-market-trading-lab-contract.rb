@@ -123,9 +123,9 @@ abort "watcher must take its secrets from Core's envelope" unless wat.dig("runti
 abort "watcher must hold only the database URL" unless wat.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
 watch_list = wat.dig("runtime", "environment").to_a.grep(/\ATRADING_LAB_WATCH_LEADERS=/)
 abort "watcher needs exactly one list of watched traders" unless watch_list.size == 1
-codes = watch_list.first.delete_prefix("TRADING_LAB_WATCH_LEADERS=").split(",")
-abort "watcher list must be 1 to 50 distinct OKX unique codes" unless
-  (1..50).cover?(codes.size) && codes.uniq.size == codes.size && codes.all? { |code| code.match?(/\A(?:[0-9A-Za-z]{16}|[0-9]{18})\z/) }
+codes = watch_list.first.delete_prefix("TRADING_LAB_WATCH_LEADERS=").split(",", -1)
+abort "watcher list must be empty or contain 1 to 50 distinct OKX unique codes" unless
+  (0..50).cover?(codes.size) && codes.uniq.size == codes.size && codes.all? { |code| code.match?(/\A(?:[0-9A-Za-z]{16}|[0-9]{18})\z/) }
 abort "watcher must carry no other environment" unless wat.dig("runtime", "environment").size == 1
 abort "missing watcher placement" unless server.dig("spec", "workloads").include?("market-trading-lab-lead-watcher")
 abort "watcher must not have a public route" if edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-lead-watcher" }

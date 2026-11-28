@@ -93,6 +93,7 @@ if runtime_kind == "container"
   abort("#{service_path}: runtime.prepareEnvSecrets needs runtime.prepareEnv") if prepare_env_secrets == true && prepare_env.empty?
 
   result.merge!(
+    "stop_watcher" => (workload == "market-trading-lab-lead-watcher" && environment.include?("TRADING_LAB_WATCH_LEADERS=")).to_s,
     "network" => network,
     "alias" => aliases.first,
     "port" => port.to_s,

@@ -11,13 +11,21 @@ on:
         description: Workload identifier
         required: true
         type: string
+      stop:
+        description: Record a watcher stop instead of an image deployment
+        type: boolean
+        default: false
+      config_revision:
+        description: SHA-256 of the watcher contract
+        type: string
+        required: false
       image:
         description: Verified immutable image reference (image@sha256:...)
-        required: true
+        required: false
         type: string
       source_sha:
         description: Producer commit the image was built and attested from
-        required: true
+        required: false
         type: string
       secrets_image:
         description: Verified secret envelope (image@sha256:...), for a workload whose contract names secrets
@@ -45,19 +53,30 @@ jobs:
           IMAGE_REF: ${{ inputs.image }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           SECRETS_REF: ${{ inputs.secrets_image }}
+          CONFIG_REVISION: ${{ inputs.config_revision }}
+          STOP_WATCHER: ${{ inputs.stop }}
         run: |
           set -Eeuo pipefail
           [[ "$WORKLOAD" =~ ^[a-z0-9][a-z0-9-]*$ ]]
-          [[ "$IMAGE_REF" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ -z "$SECRETS_REF" || "$SECRETS_REF" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+          [[ -z "$CONFIG_REVISION" || "$CONFIG_REVISION" =~ ^[0-9a-f]{64}$ ]]
+          if [[ "$STOP_WATCHER" == true ]]; then
+            [[ "$WORKLOAD" == market-trading-lab-lead-watcher && -n "$CONFIG_REVISION" ]]
+            [[ -z "$IMAGE_REF" && -z "$SOURCE_SHA" && -z "$SECRETS_REF" ]]
+            description="Stop disabled watcher"
+          else
+            [[ "$IMAGE_REF" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+            [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            [[ -z "$SECRETS_REF" || "$SECRETS_REF" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+            description="Automatic delivery of ${SOURCE_SHA:0:12}"
+          fi
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           jq -n --arg ref "$GITHUB_SHA" --arg environment "delivery/$WORKLOAD" \
             --arg image "$IMAGE_REF" --arg secrets "$SECRETS_REF" --arg sha "$SOURCE_SHA" --arg run "$run_url" \
+            --arg config "$CONFIG_REVISION" --arg description "$description" \
             '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
               transient_environment: false, production_environment: false,
-              description: ("Automatic delivery of " + $sha[0:12]),
-              payload: {image: $image, secrets: $secrets, source_sha: $sha, run: $run}}' > "$RUNNER_TEMP/deployment.json"
+              description: $description,
+              payload: {image: $image, secrets: $secrets, source_sha: $sha, config_revision: $config, run: $run}}' > "$RUNNER_TEMP/deployment.json"
           id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input "$RUNNER_TEMP/deployment.json" --jq .id)"
           [[ "$id" =~ ^[0-9]+$ ]]
           gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
