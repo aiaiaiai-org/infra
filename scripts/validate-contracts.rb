@@ -214,7 +214,7 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
     delivery = spec["delivery"]
     unless delivery.nil?
       abort("#{path}: delivery must be a mapping") unless delivery.is_a?(Hash)
-      unknown = delivery.keys - %w[image branch signerWorkflow envelope mode]
+      unknown = delivery.keys - %w[image branch signerWorkflow envelope mode tagPrefix]
       abort("#{path}: unknown delivery keys #{unknown.join(', ')}") unless unknown.empty?
       # An explicit manual mode allows staged production contracts without an
       # automatic scheduled deployment. Omitted mode retains the existing behavior.
@@ -233,6 +233,9 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
       abort("#{path}: delivery.image must be ghcr.io/#{owner.downcase} or another package of ghcr.io/#{organization}/") unless own_image
       abort("#{path}: delivery.branch must be a branch name") unless delivery["branch"].is_a?(String) && delivery["branch"].match?(%r{\A[A-Za-z0-9._/-]+\z})
       abort("#{path}: delivery.signerWorkflow must be .github/workflows/<file>.yml") unless delivery["signerWorkflow"].is_a?(String) && delivery["signerWorkflow"].match?(%r{\A\.github/workflows/[A-Za-z0-9._-]+\.ya?ml\z})
+
+      prefix = delivery.fetch("tagPrefix", "")
+      abort("#{path}: invalid delivery.tagPrefix") unless prefix.is_a?(String) && (prefix.empty? || prefix.match?(/\A[a-z0-9][a-z0-9._-]{0,30}-\z/))
 
       # delivery.envelope: the names a producer's `<sha>.secrets` envelope carries for a workload
       # whose runtime.prepareEnv consumes it (nilxone-identity). Contracts that map secrets with
@@ -308,15 +311,18 @@ end
 
 # A package's `<sha>.secrets` envelope is the one envelope for that commit. Workloads may share
 # a package (one client image for several hosts) only when none of them takes secrets from it.
-delivered_images = services.filter_map { |workload, service| [service.dig("spec", "delivery", "image"), workload] if service.dig("spec", "delivery") }
-delivered_images.group_by(&:first).each do |image, entries|
+delivered_images = services.filter_map do |workload, service|
+  delivery = service.dig("spec", "delivery")
+  [[delivery.fetch("image"), delivery.fetch("tagPrefix", "")], workload] if delivery
+end
+delivered_images.group_by(&:first).each do |(image, prefix), entries|
   next if entries.length == 1
   next if entries.none? do |(_, workload)|
     service = services.fetch(workload)
-    Array(service.dig("spec", "runtime", "secrets")).any? || Array(service.dig("spec", "delivery", "envelope")).any?
+    (!service.dig("spec", "runtime", "secretsFrom") && Array(service.dig("spec", "runtime", "secrets")).any?) || Array(service.dig("spec", "delivery", "envelope")).any?
   end
 
-  abort("delivery.image #{image} carries secrets but is delivered by more than one workload: #{entries.map(&:last).join(', ')}")
+  abort("delivery.image #{image} tag prefix #{prefix.inspect} carries secrets but is delivered by more than one workload: #{entries.map(&:last).join(', ')}")
 end
 
 # Infra holds no product secret. A delivered workload that names secrets receives them only in
@@ -339,8 +345,10 @@ services.each do |workload, service|
 
   mapped = Array(service.dig("spec", "runtime", "secrets")).map { |entry| entry.split("=", 2).last }
   abort("workload #{workload}: secretsFrom needs runtime.secrets") if mapped.empty?
+  abort("workload #{workload}: secretsFrom cannot also publish its own envelope") if service.dig("spec", "delivery", "envelope")
   producer = services[from] || abort("workload #{workload}: secretsFrom names unknown workload #{from}")
   abort("workload #{workload}: secretsFrom #{from} requires a delivery producer") if producer.dig("spec", "delivery").nil?
+  abort("workload #{workload}: secretsFrom cannot chain through another consumer") if producer.dig("spec", "runtime", "secretsFrom")
   abort("workload #{workload}: secretsFrom #{from} must run on the same server") unless placed_on.fetch(from) == placed_on.fetch(workload)
   offered = Array(producer.dig("spec", "runtime", "secrets")).map { |entry| entry.split("=", 2).last }
   missing = mapped - offered
