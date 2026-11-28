@@ -12,12 +12,12 @@ spec:
   protocol: http
   port: 1703
   health: /health
-  # Infra delivers each verified master build on its own (docs/automatic-delivery.md). Its
-  # service token arrives only in trading-lab's attested envelope; infra stores none of it.
+  # Legacy development only; never scheduled. Its service token arrives in its own envelope.
   delivery:
     image: ghcr.io/0xda-market/trading-lab
     branch: master
     signerWorkflow: .github/workflows/ci.yml
+    mode: manual
   runtime:
     kind: container
     # No public route. Only the development bot on nilx-edge calls this paper-only service.
