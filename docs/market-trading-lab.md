@@ -2,9 +2,9 @@
 
 # Trading Lab private deployment
 
-Workloads: `market-trading-lab` (production, port `1927`) and `market-trading-lab-development` (test, port `1703`, automatic delivery from `master`). Application owner: [`0xda-market/trading-lab`](https://github.com/0xda-market/trading-lab).
+Workloads: `market-trading-lab` (production, port `1927`) and `market-trading-lab-development` (legacy test, port `1703`, manual only). Application owner: [`0xda-market/trading-lab`](https://github.com/0xda-market/trading-lab).
 
-The workload runs in `edge-prod-1`, on the external `nilx-edge` Docker network, alias `market-trading-lab`, port `1927`. No edge host, public DNS name or public route is allocated. Production keeps its research history in Market's database (below); development has none.
+The production workload runs on `edge-dev-1`, on the private `nilx-candidate` Docker network, alias `market-trading-lab`, port `1927`. No edge host, public DNS name or public route is allocated. Production keeps its research history in Market's database (below); development has none.
 
 ```text
 Telegram Mini App → market-bot-production → http://market-trading-lab:1927/v1/paper/replays
@@ -20,25 +20,25 @@ The bot validates Telegram initData and resolves a Market Core user before calli
 - `0xda-market/telegram-bot`, Environment `production`: `TRADING_LAB_TOKEN` with the **same** random value.
 - The bot's nonsecret configuration is `TRADING_LAB_ORIGIN=http://market-trading-lab:1927`, accepted only as the specifically allowlisted Docker host.
 
-Both product repositories own their application secrets. They publish them only as age-encrypted envelopes to the `edge-prod-1` `encryptionRecipient`. Infra owns `SSH_*`, destination placement, activation and rollback.
+Core and the bot own their production secrets and publish only age-encrypted envelopes to the `edge-dev-1` encryption recipient. Infra owns `SSH_*`, placement, activation and rollback. Trading Lab publishes no production envelope.
 
 Trading Lab holds **no infra token**. Its package `ghcr.io/0xda-market/trading-lab` is public, so infra pulls images and envelopes without registry credentials. GHCR cannot grant a package to a repository of another organization. No server SSH key enters the product repository.
 
-The `market-bot-production` contract currently lacks its own complete production secret/encrypted dispatch integration. It must be reviewed and enabled separately, preserving the existing production Telegram/payment settings rather than assuming safe defaults. **Deploying Trading Lab alone does not turn on the Telegram Trading tab.**
+The `market-bot-production` contract has its own production envelope and delivery. Its reconciler waits for the current Core, Trading Lab and WebApp revisions to have successful delivery records.
 
 ## Release gate
 
-1. Merge reviewed application and infra contracts only after exact-head CI and pre-activation validation.
-2. In `0xda-market/trading-lab`, run **Publish Trading Lab production release** on `master`. It requires exact-head push Full CI and runs in Environment `production`. It publishes and attests `:production-<sha>` and the envelope `:production-<sha>.secrets`, and prints both digests.
-3. An infra operator runs **Deploy workload** by hand with `workload=market-trading-lab`, `image` and `secrets_image` from step 2. Infra resolves the contract, decrypts only allowlisted credentials, validates, activates and verifies `/health`.
-4. Enable the bot only after the backend is healthy and its separate production deployment contract is reviewed.
+1. Merge reviewed application and infra changes only after exact-head CI and pre-activation validation.
+2. Trading Lab publishes its attested production image at `:production-<sha>` after successful current-master push Full CI.
+3. Infra resolves the exact production tag, verifies provenance, and uses the current successful Core delivery's verified envelope, restricted to the consumer's existing secret mapping. See the activation order below.
+4. The bot follows only after current Core, Trading Lab and WebApp deliveries have succeeded.
 
-Neither a PR nor a successful GitHub Actions image build authorizes activation.
+Approval of the automatic delivery contract authorizes the ongoing verified reconciler. Manual recovery or forced redelivery requires explicit authorization.
 
 ## Development delivery
 
-`market-trading-lab-development` is delivered automatically (docs/automatic-delivery.md).
-After push Full CI passes on `master`, the trading-lab `ci.yml` publish job pushes
+`market-trading-lab-development` is legacy manual-only on the retired server and must not be scheduled.
+A manually dispatched trading-lab `ci.yml` publish job can push
 `ghcr.io/0xda-market/trading-lab:<sha>` and the envelope `:<sha>.secrets`. The envelope holds
 `TRADING_LAB_SERVICE_TOKEN` from the trading-lab `development` Environment, encrypted to the
 `edge-prod-1` `encryptionRecipient`. Both are attested by that job. The package is public;
@@ -62,14 +62,14 @@ market-trading-lab-development            no database
 
 - **Secrets come from Core.** Both Trading Lab workloads use `runtime.secretsFrom: market-api-production`. Deploy workload takes the envelope of Core's last successful delivery and passes only the names each contract maps: the service gets `TRADING_LAB_SERVICE_TOKEN` and `MARKET_DATABASE_URL` as `TRADING_LAB_DATABASE_URL`; the collector gets only the URL. Core's publish seals `TRADING_LAB_SERVICE_TOKEN` because `market-api-production` maps it, which `secretsFrom` requires.
 - **Trust.** Trading Lab code runs with Market's database role and could, through a bug, reach Market data. That is the price of not separating it from Core. Its schema separation keeps the two migration histories apart; it is not an access boundary.
-- **Production only.** `market-trading-lab-development` ships every `master` commit and migrates at boot; given a database it would migrate production data with unreleased code. It keeps simulating without history.
+- **Production only.** `market-trading-lab-development` is legacy manual-only and migrates at boot; given a database it would migrate production data with unreleased code. It keeps simulating without history.
 - **Collectors.** `market-trading-lab-okx-collector` runs the release image with `bin/trading-lab collect-okx`: read-only public OKX tickers, no listener, health is the process staying up. A Telegram collector joins once a channel list is chosen, as its own contract with `TRADING_LAB_TELEGRAM_CHANNELS` and the same `secretsFrom`.
-- **Growth.** The OKX collector writes about 345,000 rows a day at its defaults. There is no retention yet; watch the volume's disk on edge-prod-1.
+- **Growth.** The OKX collector writes about 345,000 rows a day at its defaults. There is no retention yet; watch the volume's disk on edge-dev-1.
 - **Backups.** Market's backup (`docs/market-postgres-production.md`, step 3) is a dump of the `market` database, so it covers the `trading_lab` schema too; its restore test must include it.
 
-### Activation order (manual, each step authorized separately)
+### Production activation order (automatic after contract approval)
 
 1. **Market first.** The scheduled reconciler updates the running production Core from attested images. Bootstrap `market-postgres-production`, verify an encrypted off-host backup and isolated restore, then explicitly dispatch **Reconcile deliveries** for `workload=market-api-production` and verify successful Core delivery. Although the Trading Lab consumer contracts are valid with this staged producer, their `secretsFrom` resolution fails closed until the producer has a successful delivery record.
 2. **Token.** `TRADING_LAB_SERVICE_TOKEN` is in Core's production Environment (at least 32 bytes) and a Core delivery has sealed it. The production Telegram bot's `TRADING_LAB_TOKEN` carries the same value.
-3. **Release.** Run Trading Lab's *Publish Trading Lab production release* on `master`; it publishes only the image.
-4. **Activate.** Run **Deploy workload** with the printed image for `market-trading-lab`, then for `market-trading-lab-okx-collector`, leaving `secrets_image` empty so infra takes Core's delivered envelope. The service migrates `trading_lab` at boot. Verify `/health` and, from a disposable client on `nilx-edge`, that `trading_lab.market_stream_sessions` gains an open session.
+3. **Release.** Trading Lab's *Publish Trading Lab production release* publishes only the attested `production-<sha>` image after successful push Full CI on current `master`.
+4. **Activate.** Reconcile deliveries verifies the exact production tag and signer and uses the current successfully delivered Core envelope; it activates `market-trading-lab`, then the collector. Bot delivery waits for current Core, WebApp and Trading Lab revisions. Manual recovery still uses Deploy workload with the printed digest, leaving `secrets_image` empty for the Core envelope. The service migrates `trading_lab` at boot. Verify `/health` and, from a disposable client on `nilx-candidate`, that `trading_lab.market_stream_sessions` gains an open session.

@@ -45,6 +45,7 @@ abort("ENVELOPE_CONTRACT fixture did not apply") if ENVELOPE_CONTRACT == CONTRAC
 # Stubs read the scenario from $STUB_STATE and log their arguments.
 GH_STUB = "#!#{RbConfig.ruby}\n" + <<~'RUBY'
   require "json"
+  require "uri"
   state = JSON.parse(File.read(ENV.fetch("STUB_STATE")))
   File.open(ENV.fetch("STUB_LOG"), "a") { |f| f.puts(ARGV.join(" ")) }
   if ARGV[0] == "attestation"
@@ -54,8 +55,16 @@ GH_STUB = "#!#{RbConfig.ruby}\n" + <<~'RUBY'
   if path.start_with?("repos/example/site/commits/")
     puts JSON.generate("sha" => state.fetch("head"))
   elsif path.include?("/statuses")
-    puts JSON.generate(state["last_state"] ? [{ "state" => state["last_state"] }] : [])
+    record = state["records"]&.values&.find { |item| path.include?("/deployments/#{item.fetch('id')}/statuses") }
+    current = state["records"] ? record&.fetch("state") : state["last_state"]
+    puts JSON.generate(current ? [{ "state" => current }] : [])
   elsif path.include?("/deployments?")
+    if state["records"]
+      name = URI.decode_www_form(path.split("?", 2).last).to_h.fetch("environment").delete_prefix("delivery/")
+      record = state["records"][name]
+      puts JSON.generate(record ? [{ "id" => record.fetch("id"), "payload" => record.fetch("payload") }] : [])
+      exit 0
+    end
     last = state["last_image"]
     payload = { "image" => last }
     payload["secrets"] = state["last_secrets"] if state["last_secrets"]
@@ -68,6 +77,7 @@ RUBY
 DOCKER_STUB = "#!#{RbConfig.ruby}\n" + <<~'RUBY'
   require "json"
   state = JSON.parse(File.read(ENV.fetch("STUB_STATE")))
+  File.open(ENV.fetch("STUB_LOG"), "a") { |f| f.puts("docker #{ARGV.join(' ')}") }
   if ARGV[3].end_with?(".secrets")
     if state["envelope"]
       puts JSON.generate("digest" => state.fetch("envelope"))
@@ -97,6 +107,7 @@ YAML
 
 def plan(state, *args)
   contract = state.delete("contract") || CONTRACT
+  extra_contracts = state.delete("extra_contracts") || {}
   server = state.delete("server")
   Dir.mktmpdir do |dir|
     bin = File.join(dir, "bin")
@@ -107,6 +118,7 @@ def plan(state, *args)
       File.chmod(0o755, File.join(bin, name))
     end
     File.write(File.join(contracts, "example-site.yaml"), contract)
+    extra_contracts.each { |name, content| File.write(File.join(contracts, "#{name}.yaml"), content) }
     servers = File.join(dir, "servers")
     FileUtils.mkdir_p(servers)
     File.write(File.join(servers, "gone-1.yaml"), server) if server
@@ -184,4 +196,38 @@ abort("retired server: the producer was still queried\n#{retired[:calls]}") unle
 abort("retired server: no notice\n#{retired[:log]}") unless retired[:log].include?("placed on retired server gone-1; not delivered")
 expect("retired server, forced", plan(attested.merge("server" => RETIRED_SERVER), "--force"), ok: true, count: 0)
 expect("retired server, named", plan(attested.merge("server" => RETIRED_SERVER), "--workload", "example-site"), ok: true, count: 0)
-puts "Delivery planner: 25 cases passed"
+# Production consumers share a signed image tag, but inherit only the current Core envelope.
+def market_contract(name, inherited: false, production: false)
+  text = CONTRACT.sub("name: example-site", "name: #{name}")
+  text = text.sub("    signerWorkflow: .github/workflows/publish.yml\n", "    signerWorkflow: .github/workflows/publish.yml\n    tagPrefix: production-\n") if production
+  text = text.sub("\nspec:\n", "\nspec:\n  runtime:\n    secretsFrom: market-api-production\n    secrets:\n      - TOKEN=EXAMPLE_TOKEN\n") if inherited
+  text
+end
+
+def record(id, sha: SHA, state: "success", secrets: SECRETS_REF)
+  { "id" => id, "state" => state, "payload" => { "image" => IMAGE_REF, "source_sha" => sha, "secrets" => secrets } }
+end
+
+market = %w[market-api-production market-webapp-production market-trading-lab market-trading-lab-okx-collector market-bot-production].to_h do |name|
+  lab = name.include?("trading-lab")
+  [name, market_contract(name, inherited: lab, production: lab)]
+end
+records = { "market-api-production" => record(11), "market-webapp-production" => record(12), "market-trading-lab" => record(13) }
+options = attested.merge("extra_contracts" => market, "records" => records)
+lab = plan(options.dup, "--workload", "market-trading-lab")
+expect("lab inherits current core envelope", lab, ok: true, count: 0)
+lab = plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab")
+expect("first lab", lab, ok: true, count: 1)
+abort("lab must resolve production tag") unless lab[:calls].include?("#{IMAGE}:production-#{SHA}")
+abort("lab must not resolve its own envelope") if lab[:calls].include?("#{IMAGE}:production-#{SHA}.secrets")
+abort("lab inherits the exact core envelope") unless lab[:deliveries].first["secrets"] == SECRETS_REF
+abort("lab must verify inherited envelope") unless lab[:calls].include?("attestation verify oci://#{SECRETS_REF}")
+expect("lab waits for stale core", plan(options.merge("records" => records.merge("market-api-production" => record(11, sha: "c" * 40))), "--workload", "market-trading-lab"), ok: true, count: 0)
+expect("lab refuses missing envelope", plan(options.merge("records" => records.merge("market-api-production" => record(11, secrets: ""))), "--workload", "market-trading-lab"), ok: true, count: 0)
+expect("bot waits for stale lab", plan(options.merge("records" => records.merge("market-trading-lab" => record(13, sha: "c" * 40))), "--workload", "market-bot-production"), ok: true, count: 0)
+expect("bot waits for stale WebApp", plan(options.merge("records" => records.merge("market-webapp-production" => record(12, sha: "c" * 40))), "--workload", "market-bot-production"), ok: true, count: 0)
+expect("bot waits for failed core", plan(options.merge("records" => records.merge("market-api-production" => record(11, state: "failure"))), "--workload", "market-bot-production"), ok: true, count: 0)
+expect("bot after current dependencies", plan(options.dup, "--workload", "market-bot-production"), ok: true, count: 1)
+expect("collector waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-okx-collector"), ok: true, count: 0)
+expect("collector after current lab", plan(options.dup, "--workload", "market-trading-lab-okx-collector"), ok: true, count: 1)
+puts "Delivery planner: existing and Market dependency cases passed"

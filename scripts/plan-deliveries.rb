@@ -69,8 +69,12 @@ def published_digest(image, tag)
   abort("#{image}:#{tag}: cannot read the registry (grant this repository read access to the package): #{err}")
 end
 
-def secret_envelope_tag(sha)
-  "#{sha}.secrets"
+def publication_tag(delivery, sha)
+  "#{delivery.fetch('tagPrefix', '')}#{sha}"
+end
+
+def secret_envelope_tag(delivery, sha)
+  "#{publication_tag(delivery, sha)}.secrets"
 end
 
 def verify_provenance!(image, digest, repository, delivery, sha)
@@ -93,7 +97,7 @@ def last_delivery(workload)
 
   status = gh_json("repos/#{repository}/deployments/#{deployment.fetch('id')}/statuses?per_page=1").first
   { image: deployment.dig("payload", "image"), secrets: deployment.dig("payload", "secrets").to_s,
-    state: status ? status.fetch("state") : "pending" }
+    source_sha: deployment.dig("payload", "source_sha"), state: status ? status.fetch("state") : "pending" }
 end
 
 def decide(workload, image_ref, secrets_ref, last, force)
@@ -108,8 +112,7 @@ def decide(workload, image_ref, secrets_ref, last, force)
   [false, "last delivery state #{last[:state]}"]
 end
 
-def contracts(dir, only)
-  all = Dir.glob(File.join(dir, "*.yaml")).sort.map { |path| YAML.safe_load(File.read(path), aliases: false) }
+def contracts(all, only)
   selected = all.select { |contract| contract.dig("spec", "delivery") }
   # Manual producers must never be scheduled by the periodic or unfiltered
   # reconcile. They can be planned only by an explicit named workflow dispatch.
@@ -137,8 +140,22 @@ dir = option("--contracts") || File.join(ROOT, "contracts", "services")
 retired = retired_placements(option("--servers") || File.join(ROOT, "contracts", "servers"))
 deliveries = []
 summary = []
+all = Dir.glob(File.join(dir, "*.yaml")).sort.map { |path| YAML.safe_load(File.read(path), aliases: false) }
+by_name = all.to_h { |contract| [contract.dig("metadata", "name"), contract] }
 
-contracts(dir, option("--workload")).each do |contract|
+# A successful old deployment is not enough for coordinated production delivery.
+# Wait for the dependency's current attested branch head to be recorded as live.
+def current_delivery(workload, by_name)
+  contract = by_name.fetch(workload)
+  delivery = contract.dig("spec", "delivery")
+  return nil unless delivery
+  last = last_delivery(workload)
+  return nil unless last && last[:state] == "success"
+  sha = branch_head(contract.dig("metadata", "owner"), delivery.fetch("branch"))
+  last if last[:source_sha] == sha
+end
+
+contracts(all, option("--workload")).each do |contract|
   workload = contract.dig("metadata", "name")
   repository = contract.dig("metadata", "owner")
   if (server = retired[workload])
@@ -146,15 +163,24 @@ contracts(dir, option("--workload")).each do |contract|
     next
   end
 
-  if workload == "market-bot-production" && last_delivery("market-webapp-production")&.fetch(:state) != "success"
-    summary << "#{workload}: waiting for successful production WebApp delivery"
+  inherited = contract.dig("spec", "runtime", "secretsFrom")
+  dependencies = case workload
+                 when "market-bot-production" then %w[market-api-production market-webapp-production market-trading-lab]
+                 when "market-trading-lab-okx-collector" then %w[market-trading-lab]
+                 else []
+                 end
+  dependencies << inherited if inherited
+  dependency_records = dependencies.uniq.to_h { |name| [name, current_delivery(name, by_name)] }
+  missing = dependency_records.select { |_, record| record.nil? }.keys
+  unless missing.empty?
+    summary << "#{workload}: waiting for current successful delivery of #{missing.join(', ')}"
     next
   end
 
   delivery = contract.dig("spec", "delivery")
   image = delivery.fetch("image")
   sha = branch_head(repository, delivery.fetch("branch"))
-  digest = published_digest(image, sha)
+  digest = published_digest(image, publication_tag(delivery, sha))
   if digest.nil?
     summary << "#{workload}: #{repository}@#{sha[0, 12]} has no published image yet"
     next
@@ -167,8 +193,20 @@ contracts(dir, option("--workload")).each do |contract|
   # An envelope is expected when the contract maps runtime secrets, or lists the names its
   # prepareEnv consumes (delivery.envelope).
   wants_envelope = !Array(contract.dig("spec", "runtime", "secrets")).empty? || !Array(delivery["envelope"]).empty?
-  if wants_envelope
-    envelope = published_digest(image, secret_envelope_tag(sha))
+  if inherited
+    record = dependency_records.fetch(inherited)
+    producer = by_name.fetch(inherited)
+    producer_delivery = producer.dig("spec", "delivery")
+    producer_image = producer_delivery.fetch("image")
+    secrets_ref = record.fetch(:secrets)
+    prefix = "#{producer_image}@"
+    unless secrets_ref.start_with?(prefix) && secrets_ref.delete_prefix(prefix).match?(/\Asha256:[0-9a-f]{64}\z/)
+      summary << "#{workload}: #{inherited} has no valid delivered secret envelope"
+      next
+    end
+    verify_provenance!(producer_image, secrets_ref.delete_prefix(prefix), producer.dig("metadata", "owner"), producer_delivery, record.fetch(:source_sha))
+  elsif wants_envelope
+    envelope = published_digest(image, secret_envelope_tag(delivery, sha))
     if envelope.nil?
       summary << "#{workload}: #{repository}@#{sha[0, 12]} has no published secret envelope yet"
       next
