@@ -27,3 +27,8 @@ spec:
     labels:
       - org.aiaiaiai.product=0xda-market
       - org.aiaiaiai.service=trading-lab
+  delivery:
+    image: ghcr.io/0xda-market/trading-lab
+    branch: master
+    signerWorkflow: .github/workflows/deploy-production.yml
+    tagPrefix: production-
