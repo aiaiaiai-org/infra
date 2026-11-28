@@ -1,0 +1,41 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-trading-lab-lead-watcher
+  owner: 0xda-market/trading-lab
+spec:
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - market-trading-lab-lead-watcher
+  # Nothing listens: the watcher only reads the public OKX lead trader endpoints and writes to
+  # the research database. Health is the process staying up. It places no order and notifies no one.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    command:
+      - bundle
+      - exec
+      - ruby
+      - bin/trading-lab
+      - watch-leaders
+    # Public OKX lead trader codes, not a secret. Edit this list to change who is watched; the
+    # watcher keeps one baseline per trader, so adding one never raises false openings.
+    environment:
+      - TRADING_LAB_WATCH_LEADERS=CEB867A1A00B6682,1761D578C7A15813,FE701D3CB0AC0E8F,74F7C7A53CD18275,757CC8A7D7FAC010
+    # Its only credential is Market's database URL, taken from Core's envelope. It holds no
+    # service token and no exchange key. Exactly one instance may run: event ids are not commit order.
+    secretsFrom: market-api-production
+    secrets:
+      - TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL
+    labels:
+      - org.aiaiaiai.product=0xda-market
+      - org.aiaiaiai.service=trading-lab-lead-watcher
+  delivery:
+    image: ghcr.io/0xda-market/trading-lab
+    branch: master
+    signerWorkflow: .github/workflows/deploy-production.yml
+    tagPrefix: production-

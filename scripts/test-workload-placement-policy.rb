@@ -41,6 +41,7 @@ reject_cross_edge_placement("4x-errors", "edge-dev-1", "edge-prod-2", "edge-dev-
 reject_cross_edge_placement("nilxone-web", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-api-production", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-trading-lab", "edge-dev-1", "edge-prod-2", "edge-dev-1")
+reject_cross_edge_placement("market-trading-lab-lead-watcher", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-trading-lab-okx-collector", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-postgres-production", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 

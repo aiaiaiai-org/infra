@@ -208,7 +208,7 @@ def record(id, sha: SHA, state: "success", secrets: SECRETS_REF)
   { "id" => id, "state" => state, "payload" => { "image" => IMAGE_REF, "source_sha" => sha, "secrets" => secrets } }
 end
 
-market = %w[market-api-production market-webapp-production market-trading-lab market-trading-lab-okx-collector market-bot-production].to_h do |name|
+market = %w[market-api-production market-webapp-production market-trading-lab market-trading-lab-okx-collector market-trading-lab-lead-watcher market-bot-production].to_h do |name|
   lab = name.include?("trading-lab")
   [name, market_contract(name, inherited: lab, production: lab)]
 end
@@ -230,4 +230,7 @@ expect("bot waits for failed core", plan(options.merge("records" => records.merg
 expect("bot after current dependencies", plan(options.dup, "--workload", "market-bot-production"), ok: true, count: 1)
 expect("collector waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-okx-collector"), ok: true, count: 0)
 expect("collector after current lab", plan(options.dup, "--workload", "market-trading-lab-okx-collector"), ok: true, count: 1)
+expect("watcher waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 0)
+expect("watcher waits for stale lab", plan(options.merge("records" => records.merge("market-trading-lab" => record(13, sha: "c" * 40))), "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 0)
+expect("watcher after current lab", plan(options.dup, "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 1)
 puts "Delivery planner: existing and Market dependency cases passed"
