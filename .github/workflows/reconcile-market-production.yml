@@ -11,6 +11,7 @@ on:
       - contracts/services/market-webapp-production.yaml
       - contracts/services/market-trading-lab.yaml
       - contracts/services/market-trading-lab-okx-collector.yaml
+      - contracts/services/market-trading-lab-lead-watcher.yaml
       - scripts/plan-deliveries.rb
 
 permissions:
@@ -45,6 +46,14 @@ jobs:
     uses: ./.github/workflows/reconcile-deliveries.yml
     with:
       workload: market-trading-lab-okx-collector
+    secrets: inherit
+
+  watcher:
+    needs: trading-lab
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/reconcile-deliveries.yml
+    with:
+      workload: market-trading-lab-lead-watcher
     secrets: inherit
 
   bot:

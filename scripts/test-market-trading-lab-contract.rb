@@ -111,6 +111,29 @@ abort error unless collector_env
 abort "collector received more than the database URL" unless
   collector_env == ["TRADING_LAB_DATABASE_URL=postgres://market:x@market-postgres-production:1927/market\n"]
 
+# The lead position watcher: the collector's contract with its own command and one non-secret list.
+watcher = load_contract.call("contracts/services/market-trading-lab-lead-watcher.yaml")
+wat = watcher.fetch("spec")
+abort "watcher owner" unless watcher.dig("metadata", "owner") == "0xda-market/trading-lab"
+abort "invalid watcher settings" unless
+  wat["deployment"] == "production" && wat["network"] == "nilx-candidate" && wat["aliases"] == ["market-trading-lab-lead-watcher"] &&
+  wat["healthKind"] == "process" && !wat.key?("public") && wat["delivery"] == production_delivery &&
+  wat.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab watch-leaders]
+abort "watcher must take its secrets from Core's envelope" unless wat.dig("runtime", "secretsFrom") == "market-api-production"
+abort "watcher must hold only the database URL" unless wat.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
+watch_list = wat.dig("runtime", "environment").to_a.grep(/\ATRADING_LAB_WATCH_LEADERS=/)
+abort "watcher needs exactly one list of watched traders" unless watch_list.size == 1
+codes = watch_list.first.delete_prefix("TRADING_LAB_WATCH_LEADERS=").split(",", -1)
+abort "watcher list must be empty or contain 1 to 50 distinct OKX unique codes" unless
+  (0..50).cover?(codes.size) && codes.uniq.size == codes.size && codes.all? { |code| code.match?(/\A(?:[0-9A-Za-z]{16}|[0-9]{18})\z/) }
+abort "watcher must carry no other environment" unless wat.dig("runtime", "environment").size == 1
+abort "missing watcher placement" unless server.dig("spec", "workloads").include?("market-trading-lab-lead-watcher")
+abort "watcher must not have a public route" if edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-lead-watcher" }
+watcher_env, error = take_from_core.call(wat.dig("runtime", "secrets"), CORE_ENVELOPE)
+abort error unless watcher_env
+abort "watcher received more than the database URL" unless
+  watcher_env == ["TRADING_LAB_DATABASE_URL=postgres://market:x@market-postgres-production:1927/market\n"]
+
 # Development deliberately has no research database (docs/market-trading-lab.md).
 abort "development Trading Lab must not get a database" if dev.dig("runtime", "secrets").any? { |entry| entry.include?("DATABASE") }
 

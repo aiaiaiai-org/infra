@@ -74,6 +74,7 @@ jobs:
     outputs:
       target: ${{ steps.resolve.outputs.target }}
       runtime: ${{ steps.resolve.outputs.runtime }}
+      stop_watcher: ${{ steps.resolve.outputs.stop_watcher }}
       repository: ${{ steps.resolve.outputs.repository }}
       network: ${{ steps.resolve.outputs.network }}
       alias: ${{ steps.resolve.outputs.alias }}
@@ -116,7 +117,16 @@ jobs:
         id: resolve
         env:
           WORKLOAD: ${{ inputs.workload || github.event.client_payload.workload }}
-        run: ruby scripts/resolve-workload-target.rb "$WORKLOAD"
+        run: |
+          set -Eeuo pipefail
+          if [[ "$WORKLOAD" == market-trading-lab-lead-watcher ]]; then
+            git fetch --depth=1 origin refs/heads/master
+            git diff --quiet HEAD FETCH_HEAD -- "contracts/services/$WORKLOAD.yaml" || {
+              echo "::error::Watcher configuration changed after this run was queued."
+              exit 1
+            }
+          fi
+          ruby scripts/resolve-workload-target.rb "$WORKLOAD"
 
       - name: Pass image
         id: image
@@ -144,6 +154,7 @@ jobs:
   deploy:
     name: Deploy to resolved target
     needs: resolve
+    if: needs.resolve.outputs.stop_watcher != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -531,3 +542,44 @@ jobs:
             fi
             printf '%s\n' "- result: %s" "${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  stop-watcher:
+    name: Stop disabled Trading Lab watcher on resolved target
+    needs: resolve
+    if: needs.resolve.outputs.stop_watcher == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: ${{ needs.resolve.outputs.target }}
+    steps:
+      - name: Stop the watcher and verify it is no longer running
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22022' }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST"
+          test -n "$SSH_USER"
+          test -n "$SSH_PRIVATE_KEY"
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          (( SSH_PORT >= 1 && SSH_PORT <= 65535 ))
+          install -m 0700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 0600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/known_hosts"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+          workload=market-trading-lab-lead-watcher
+          running() {
+            docker ps --format '{{.Names}}' --filter "name=^/${workload}$"
+          }
+          container="$(running)"
+          if [[ -n "$container" ]]; then
+            docker stop --timeout 30 "$workload"
+          fi
+          container="$(running)"
+          test -z "$container"
+          REMOTE

@@ -37,4 +37,5 @@ spec:
     - market-bot-production
     - market-webapp-production
     - market-trading-lab
+    - market-trading-lab-lead-watcher
     - market-trading-lab-okx-collector

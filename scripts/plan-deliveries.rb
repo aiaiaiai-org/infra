@@ -24,6 +24,7 @@
 # Usage: plan-deliveries.rb [--workload NAME] [--force] [--contracts DIR]
 # Writes `deliveries` (JSON array) and `count` to $GITHUB_OUTPUT when set.
 
+require "digest"
 require "erb"
 require "json"
 require "open3"
@@ -97,13 +98,15 @@ def last_delivery(workload)
 
   status = gh_json("repos/#{repository}/deployments/#{deployment.fetch('id')}/statuses?per_page=1").first
   { image: deployment.dig("payload", "image"), secrets: deployment.dig("payload", "secrets").to_s,
-    source_sha: deployment.dig("payload", "source_sha"), state: status ? status.fetch("state") : "pending" }
+    source_sha: deployment.dig("payload", "source_sha"),
+    config_revision: deployment.dig("payload", "config_revision"), state: status ? status.fetch("state") : "pending" }
 end
 
-def decide(workload, image_ref, secrets_ref, last, force)
+def decide(workload, image_ref, secrets_ref, last, force, config_revision: nil)
   return [true, "first delivery"] if last.nil?
   return [true, "new image"] unless last[:image] == image_ref
   return [true, "new secret envelope"] unless last[:secrets] == secrets_ref.to_s
+  return [true, "new workload configuration"] if config_revision && last[:config_revision] != config_revision
   return [true, "forced redelivery"] if force
   return [false, "already delivered"] if last[:state] == "success"
   return [false, "a delivery of this image is still running"] if IN_FLIGHT.include?(last[:state])
@@ -163,10 +166,25 @@ contracts(all, option("--workload")).each do |contract|
     next
   end
 
+  config_revision = nil
+  if workload == "market-trading-lab-lead-watcher"
+    config_revision = Digest::SHA256.hexdigest(JSON.generate(contract))
+    if Array(contract.dig("spec", "runtime", "environment")).include?("TRADING_LAB_WATCH_LEADERS=")
+      last = last_delivery(workload)
+      if force || !last || last[:config_revision] != config_revision || SETTLED_FAILURES.include?(last[:state])
+        deliveries << { "workload" => workload, "config_revision" => config_revision, "stop" => true }
+        summary << "#{workload}: stop disabled watcher"
+      else
+        summary << "#{workload}: stop already recorded (#{last[:state]})"
+      end
+      next
+    end
+  end
+
   inherited = contract.dig("spec", "runtime", "secretsFrom")
   dependencies = case workload
                  when "market-bot-production" then %w[market-api-production market-webapp-production market-trading-lab]
-                 when "market-trading-lab-okx-collector" then %w[market-trading-lab]
+                 when "market-trading-lab-okx-collector", "market-trading-lab-lead-watcher" then %w[market-trading-lab]
                  else []
                  end
   dependencies << inherited if inherited
@@ -215,11 +233,12 @@ contracts(all, option("--workload")).each do |contract|
     secrets_ref = "#{image}@#{envelope}"
   end
 
-  deliver, reason = decide(workload, image_ref, secrets_ref, last_delivery(workload), force)
+  deliver, reason = decide(workload, image_ref, secrets_ref, last_delivery(workload), force, config_revision: config_revision)
   summary << "#{workload}: #{repository}@#{sha[0, 12]} #{image_ref}: #{reason}"
   next unless deliver
 
   entry = { "workload" => workload, "image" => image_ref, "source_sha" => sha }
+  entry["config_revision"] = config_revision if config_revision
   entry["secrets"] = secrets_ref if secrets_ref
   deliveries << entry
 end

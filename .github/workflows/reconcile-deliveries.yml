@@ -76,6 +76,8 @@ jobs:
     uses: ./.github/workflows/deliver-workload.yml
     with:
       workload: ${{ matrix.delivery.workload }}
+      config_revision: ${{ matrix.delivery.config_revision }}
+      stop: ${{ matrix.delivery.stop == true }}
       image: ${{ matrix.delivery.image }}
       source_sha: ${{ matrix.delivery.source_sha }}
       secrets_image: ${{ matrix.delivery.secrets }}
