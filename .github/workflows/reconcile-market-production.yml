@@ -9,6 +9,9 @@ on:
       - contracts/services/market-api-production.yaml
       - contracts/services/market-bot-production.yaml
       - contracts/services/market-webapp-production.yaml
+      - contracts/services/market-trading-lab.yaml
+      - contracts/services/market-trading-lab-okx-collector.yaml
+      - scripts/plan-deliveries.rb
 
 permissions:
   contents: read
@@ -30,8 +33,22 @@ jobs:
       workload: market-api-production
     secrets: inherit
 
+  trading-lab:
+    needs: core
+    uses: ./.github/workflows/reconcile-deliveries.yml
+    with:
+      workload: market-trading-lab
+    secrets: inherit
+
+  collector:
+    needs: trading-lab
+    uses: ./.github/workflows/reconcile-deliveries.yml
+    with:
+      workload: market-trading-lab-okx-collector
+    secrets: inherit
+
   bot:
-    needs: [webapp, core]
+    needs: [webapp, core, trading-lab]
     uses: ./.github/workflows/reconcile-deliveries.yml
     with:
       workload: market-bot-production
