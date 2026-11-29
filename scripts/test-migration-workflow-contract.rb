@@ -42,7 +42,7 @@ check(!migrate.match?(/docker run[^\n]*(?:\s-p\s|--publish)/) && !migrate.includ
 check(migrate.include?("pinned_verified_image") && migrate.include?("gh attestation verify"), "images are pinned and verified")
 check(migrate.include?("test \"$(hostname)\" = edge-dev-1"), "the script refuses any other host")
 check(!migrate.match?(/\becho\b[^\n]*(?:secret|credential|token)[^\n]*\$/i), "no secret value is echoed")
-check(migrate.scan("DEPLOY_MODE=validate").length == 3 && migrate.scan("DEPLOY_MODE=activate").length == 3, "validate before activate")
+check(migrate.scan("DEPLOY_MODE=validate").length == 4 && migrate.scan("DEPLOY_MODE=activate").length == 4, "validate before activate")
 
 check(route.include?("never binds 80/443 twice"), "the route reuses the existing ingress")
 check(!route.match?(/docker run[^\n]*(?:-p |--publish)/) && !route.include?("--network host"), "no second public Caddy")
@@ -67,6 +67,12 @@ check(speech.include?('| remote "cd \'$dir\' && cat >> .env') && !speech.match?(
 check(speech.include?('::add-mask::$hubot_secret_env'), "the derived secret environment is masked in the log")
 check(speech.include?("Speech::Configuration.build(ENV)") && speech.include?("voice.call("), "the stage proves the voice end to end from inside hubot")
 check(!speech.include?("open_item") && !workflow_text[/operation != 'hubot-credential' && inputs.operation != 'speech'/].nil?, "the speech stage needs no migration export")
+hub_image = migrate[/^elif \[\[ "\$stage" == hub-image \]\]; then\n.*?^elif/m] or abort("FAIL: the hub-image stage is not in migrate.sh")
+check(workflow_text.include?("hub-image") && workflow_text.include?("operation != 'hubot-credential' && inputs.operation != 'speech' && inputs.operation != 'hub-image'"), "the hub-image stage is wired in the workflow and needs no export")
+check(!hub_image.include?("open_item") && !hub_image.include?("pg_restore") && !hub_image.include?("export-credentials-env"), "the hub-image stage reads no export and never restores the database")
+check(hub_image.index('pinned_verified_image "$HUB_IMAGE"') < hub_image.index("sed -i") && hub_image.index("pg_isready") < hub_image.index("sed -i"), "the image is verified and the database is up before anything changes")
+check(hub_image.index("DEPLOY_MODE=validate") < hub_image.index("DEPLOY_MODE=activate") && hub_image.include?("check_through_ingress prism-hub 1927 /healthz"), "the hub-image stage validates, activates and checks the hub")
+check(hub_image.include?(".previous-image") && hub_image.index(".previous-image") < hub_image.index("sed -i"), "the image to return to is kept before it is replaced")
 check(!tts_contract.match?(/^\s*public:/) && !tts_contract.match?(/^\s*secrets:/), "the TTS service has no public route and no secret")
 check(tts_contract.include?("mode: manual"), "the TTS service is released only on purpose")
 
