@@ -32,17 +32,19 @@ environment = runtime.fetch("environment")
   REGISTER_TELEGRAM_WEBHOOK=0
   REGISTER_TELEGRAM_WEBAPP=0
   TRADING_LAB_ORIGIN=http://market-trading-lab:1927
+  PRISM_HUB_BASE_URL=https://api.aiaiaiai.org/prism-hub
   NILX_IDENTITY_URL=https://nilx.one
   NILX_LINK_URL=https://nilx.one/
 ].each { |key| abort "missing safe production environment #{key}" unless environment.include?(key) }
 abort "production credentials cannot be plain environment strings" if
-  environment.any? { |line| line.start_with?("TELEGRAM_BOT_TOKEN=", "MARKET_API_TOKEN=") }
+  environment.any? { |line| line.start_with?("TELEGRAM_BOT_TOKEN=", "MARKET_API_TOKEN=", "PRISM_MARKET_HUB_TOKEN=") }
 
 expected_secrets = %w[
   TELEGRAM_BOT_TOKEN=TELEGRAM_BOT_TOKEN
   TELEGRAM_WEBHOOK_SECRET=TELEGRAM_WEBHOOK_SECRET
   MARKET_API_TOKEN=MARKET_API_TOKEN
   TRADING_LAB_TOKEN=TRADING_LAB_TOKEN
+  PRISM_MARKET_HUB_TOKEN=PRISM_MARKET_HUB_TOKEN
   NILX_PARTNER_TOKEN=PARTNER_LOOKUP_TOKEN
   CHANNEL_ASSERTION_SECRET=CHANNEL_ASSERTION_SECRET
 ]
