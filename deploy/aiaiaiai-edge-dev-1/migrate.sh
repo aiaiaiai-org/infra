@@ -8,6 +8,7 @@
 #
 #   migrate.sh data    prism-postgres (database restored from the export), then prism-hub
 #   migrate.sh hubot   prism-hubot (its state volume restored from the export)
+#   migrate.sh hub-image  prism-hub on a new image, from the installed workload configuration (no export)
 #   migrate.sh hubot-credential
 #                      persist a Hub credential on the target and redeploy with the existing workload configuration
 #   migrate.sh speech  prism-ai-tts (private), then prism-hubot with Whisper's voice configured; proves the whole
@@ -22,7 +23,7 @@ shopt -s inherit_errexit
 umask 077
 
 stage="${1:-}"
-case "$stage" in data | hubot | hubot-credential | speech) ;; *) echo 'usage: migrate.sh data|hubot|hubot-credential|speech' >&2; exit 2 ;; esac
+case "$stage" in data | hubot | hub-image | hubot-credential | speech) ;; *) echo 'usage: migrate.sh data|hubot|hub-image|hubot-credential|speech' >&2; exit 2 ;; esac
 : "${SSH_HOST:?}" "${SSH_USER:?}" "${SSH_PORT:?}" "${SSH_DIR:?}" "${EXPORT_DIR:?}" "${IDENTITY:?}"
 : "${HUB_IMAGE:?}" "${HUBOT_IMAGE:?}" "${TTS_IMAGE:?}" "${GH_TOKEN:?}" "${GHCR_USER:?}" "${RUNNER_TEMP:?}"
 
@@ -160,6 +161,22 @@ if [[ "$stage" == data ]]; then
 
   deploy_workload prism-hub "$hub_ref"
   check_through_ingress prism-hub 1927 /healthz
+elif [[ "$stage" == hub-image ]]; then
+  # Moves the running prism-hub to a new image without an export: the installed workload configuration
+  # and the secrets it holds stay, only IMAGE_REF changes. The database is never touched here (the hub
+  # migrates it when it starts). Nothing changes until the image is verified and its database is up.
+  hub_ref="$(pinned_verified_image "$HUB_IMAGE" aiaiaiai-org/prism-hub)"
+  remote 'docker exec prism-postgres pg_isready -U prism_hub -d prism_hub'
+  dir=.local/share/aiaiaiai-infra/workloads/prism-hub
+  remote "cd '$dir' && test -s .env"
+  tar -C deploy/workload -czf - deploy.sh | remote "tar -xzf - -C '$dir'"
+  # The image to return to, kept next to the configuration for a manual rollback.
+  remote "cd '$dir' && grep '^IMAGE_REF=' .env > .previous-image"
+  remote "cd '$dir' && sed -i 's|^IMAGE_REF=.*|IMAGE_REF=$hub_ref|' .env && grep -Fxq 'IMAGE_REF=$hub_ref' .env"
+  remote "cd '$dir' && DEPLOY_MODE=validate bash ./deploy.sh"
+  remote "cd '$dir' && DEPLOY_MODE=activate bash ./deploy.sh"
+  check_through_ingress prism-hub 1927 /healthz
+  echo "ok  prism-hub runs $hub_ref"
 elif [[ "$stage" == hubot-credential ]]; then
   # Nothing is issued or changed until the image is verified and the hub is up.
   hubot_ref="$(pinned_verified_image "$HUBOT_IMAGE" aiaiaiai-org/prism-hubot)"

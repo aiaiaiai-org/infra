@@ -12,6 +12,7 @@ name: Migrate aiaiaiai core to edge-dev-1
 #   route-validate prove the api.aiaiaiai.org route on the live ingress without changing it
 #   route-activate add the route (certificate included); restores the old file if nilx.one is hurt
 #   hubot          prism-hubot, which registers its Telegram webhook and command menu on start
+#   hub-image      prism-hub on a new image from the installed configuration; no migration export required
 #   route-rollback restore the ingress file from before the route
 #   hubot-credential  give prism-hubot a Hub credential (principal, least privilege, fresh token) and
 #                  redeploy from the installed workload configuration; no migration export required
@@ -25,7 +26,7 @@ on:
         description: Stage to run
         required: true
         type: choice
-        options: [data, route-validate, route-activate, hubot, hubot-credential, speech, route-rollback]
+        options: [data, route-validate, route-activate, hubot, hub-image, hubot-credential, speech, route-rollback]
       confirmation:
         description: Type MIGRATE to run the stage on edge-dev-1
         required: true
@@ -35,7 +36,7 @@ on:
         required: false
         type: string
       hub_sha:
-        description: Full commit SHA of the prism-hub image to run (data)
+        description: Full commit SHA of the prism-hub image to run (data, hub-image)
         required: false
         type: string
       hubot_sha:
@@ -63,7 +64,7 @@ concurrency:
 jobs:
   workload:
     name: Workloads (data, hubot, speech)
-    if: github.ref == 'refs/heads/master' && (inputs.operation == 'data' || inputs.operation == 'hubot' || inputs.operation == 'hubot-credential' || inputs.operation == 'speech')
+    if: github.ref == 'refs/heads/master' && (inputs.operation == 'data' || inputs.operation == 'hubot' || inputs.operation == 'hub-image' || inputs.operation == 'hubot-credential' || inputs.operation == 'speech')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -83,6 +84,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$CONFIRMATION" = MIGRATE || { echo '::error::type MIGRATE to continue' >&2; exit 1; }
+          if [[ "$OPERATION" == hub-image ]]; then
+            [[ "$HUB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::hub_sha must be a full commit SHA' >&2; exit 1; }
+            exit 0
+          fi
           if [[ "$OPERATION" == hubot-credential ]]; then
             [[ "$HUBOT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::hubot_sha must be a full commit SHA' >&2; exit 1; }
             exit 0
@@ -157,7 +162,7 @@ jobs:
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
 
       - name: Download the sealed export
-        if: inputs.operation != 'hubot-credential' && inputs.operation != 'speech'
+        if: inputs.operation != 'hubot-credential' && inputs.operation != 'speech' && inputs.operation != 'hub-image'
         uses: actions/download-artifact@v4
         with:
           name: aiaiaiai-migration-export-${{ inputs.export_run_id }}
@@ -187,7 +192,7 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$identity"
           trap 'rm -f "${RUNNER_TEMP:?}/migrate-identity"' EXIT
           # The export must still open with this identity and match its manifest before anything uses it.
-          if [[ "$OPERATION" != hubot-credential && "$OPERATION" != speech ]]; then
+          if [[ "$OPERATION" != hubot-credential && "$OPERATION" != speech && "$OPERATION" != hub-image ]]; then
             ruby scripts/verify-export.rb "$RUNNER_TEMP/export-in" "$identity" > /dev/null
           fi
           SSH_DIR="$RUNNER_TEMP/migrate-ssh" EXPORT_DIR="$RUNNER_TEMP/export-in" IDENTITY="$identity" \
