@@ -1,0 +1,39 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-trading-lab-lead-screener
+  owner: 0xda-market/trading-lab
+spec:
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - market-trading-lab-lead-screener
+  # Nothing listens: once a day the screener replays the recent closed positions of the OKX
+  # leaderboard's traders as a follower would have copied them (public endpoints only) and writes
+  # the screening to the research database. The lead watcher then follows the best traders of the
+  # latest screening. Health is the process staying up. Paper only: it places no order.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    command:
+      - bundle
+      - exec
+      - ruby
+      - bin/trading-lab
+      - screen-leaders
+    # Its only credential is Market's database URL, taken from Core's envelope. It holds no
+    # service token and no exchange key. One instance is enough: each screening is one row.
+    secretsFrom: market-api-production
+    secrets:
+      - TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL
+    labels:
+      - org.aiaiaiai.product=0xda-market
+      - org.aiaiaiai.service=trading-lab-lead-screener
+  delivery:
+    image: ghcr.io/0xda-market/trading-lab
+    branch: master
+    signerWorkflow: .github/workflows/deploy-production.yml
+    tagPrefix: production-
