@@ -151,6 +151,24 @@ jobs:
             -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
             -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "chmod 700 '$dir/update.sh'"
 
+      - name: Pull verified image with ephemeral registry login
+        if: inputs.operation != 'rollback'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          GH_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$GHCR_USER" =~ ^[A-Za-z0-9_-]+$ ]]
+          test -n "$GH_TOKEN"
+          printf '%s' "$GH_TOKEN" |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+              -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
+              -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "set -eu; umask 077; dir=\$(mktemp -d); trap 'rm -rf \"\$dir\"' EXIT; export DOCKER_CONFIG=\"\$dir\"; docker login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null; docker pull '$IMAGE' >/dev/null"
+
       - name: Run guarded update
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
