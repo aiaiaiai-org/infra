@@ -48,3 +48,29 @@ and must be corrected separately, together with identity and data boundaries.
 Do not invoke the existing multi-upstream `deploy.yml` against the
 nonexistent old server. Never delete the previous ingress container or
 its TLS volumes while this handover/rollback is needed.
+
+## Updating the Web candidate
+
+The adoption pinned the candidate image it found. A newer nilx-one/web build
+reaches the public apex through **Update the public nilx.one Web candidate on
+edge-dev-1** (`deploy/nilx-web-candidate/update.sh`), manual dispatch from
+Infra `master`:
+
+- **validate** (default): verify the attested image of nilx-one/web `master`,
+  start it beside the live candidate on the same networks with no published
+  port, wait for health, probe `/`, `/telegram/`, `/discord/` and the identity
+  route `/api/v1/auth/aiaiaiai/config`, remove it, and run the public smoke.
+  Nothing live changes.
+- **activate**: requires `ACTIVATE` and the `edge-dev-1` Environment. The
+  same proof, then the live candidate is renamed
+  `nilxone-web-candidate-previous` and stopped, and the new image starts under
+  the upstream name the ingress uses. Expect a few seconds of 502 on
+  `nilx.one`. A failure on the host restores the previous candidate at once;
+  a failed public smoke from the runner runs the rollback.
+- **rollback**: requires `ROLLBACK`. Restores
+  `nilxone-web-candidate-previous` and keeps the replaced one stopped as
+  `nilxone-web-candidate-failed-<time>`.
+
+Only one previous candidate is kept: remove it after review before the next
+update. The script never publishes a port, removes a volume or touches the
+ingress container.

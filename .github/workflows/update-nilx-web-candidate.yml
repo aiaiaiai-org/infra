@@ -1,0 +1,195 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+name: Update the public nilx.one Web candidate on edge-dev-1
+
+# The public ingress serves `nilxone-web-candidate`. This replaces its image
+# with nilx-one/web master's attested build, or restores the previous one.
+# validate changes nothing: it proves the image on a side container with no
+# public listener. activate and rollback each need their confirmation word
+# and the edge-dev-1 Environment's protection.
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Validate, explicitly activate, or restore the previous candidate
+        required: true
+        type: choice
+        default: validate
+        options: [validate, activate, rollback]
+      confirmation:
+        description: Type ACTIVATE or ROLLBACK for the selected action
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  packages: read
+  attestations: read
+
+concurrency:
+  group: nilx-public-ingress-edge-dev-1
+  cancel-in-progress: false
+
+jobs:
+  verify-image:
+    if: github.ref == 'refs/heads/master' && inputs.operation != 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify immutable Web image and attestation
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          sha="$(gh api repos/nilx-one/web/branches/master --jq '.commit.sha')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          source_image=ghcr.io/nilx-one/web
+          manifest="$(docker buildx imagetools inspect "$source_image:$sha" --format '{{json .Manifest}}')"
+          digest="$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<<"$manifest")"
+          gh attestation verify "oci://$source_image@$digest" \
+            --repo nilx-one/web \
+            --signer-workflow nilx-one/web/.github/workflows/package-web.yml \
+            --source-ref refs/heads/master \
+            --source-digest "$sha" \
+            --deny-self-hosted-runners
+          echo "image=$source_image@$digest" >> "$GITHUB_OUTPUT"
+          echo "Verified nilx-one/web $sha as $source_image@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  update:
+    needs: verify-image
+    if: >-
+      always() && github.ref == 'refs/heads/master' &&
+      (needs.verify-image.result == 'success' || inputs.operation == 'rollback')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: edge-dev-1
+      deployment: ${{ inputs.operation != 'validate' }}
+    env:
+      OPERATION: ${{ inputs.operation }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      IMAGE: ${{ needs.verify-image.outputs.image }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+    steps:
+      - name: Verify operator intent and pinned target
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          case "$OPERATION" in
+            validate) test -z "$CONFIRMATION" ;;
+            activate) test "$CONFIRMATION" = ACTIVATE ;;
+            rollback) test "$CONFIRMATION" = ROLLBACK ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$OPERATION" != rollback ]]; then
+            [[ "$IMAGE" =~ ^ghcr\.io/nilx-one/web@sha256:[0-9a-f]{64}$ ]]
+          fi
+          test "$SSH_HOST" = 158.220.74.54
+          test "$SSH_USER" = deploy
+          test -n "$SSH_PRIVATE_KEY"
+          [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          (( SSH_PORT >= 1 && SSH_PORT <= 65535 ))
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate script syntax
+        run: |
+          bash -n deploy/nilx-web-candidate/update.sh
+          bash -n deploy/nilx-public-edge/public-smoke.sh
+
+      - name: Configure pinned SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          dir="$RUNNER_TEMP/nilx-web-candidate-ssh"
+          install -d -m 0700 "$dir"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$dir/id_ed25519"
+          chmod 600 "$dir/id_ed25519"
+          ssh-keygen -y -P '' -f "$dir/id_ed25519" >/dev/null
+          if [[ "$SSH_PORT" == 22 ]]; then label="$SSH_HOST"; else label="[$SSH_HOST]:$SSH_PORT"; fi
+          printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$dir/known_hosts"
+          chmod 600 "$dir/known_hosts"
+
+      - name: Stage the reviewed update script
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          dir='.local/share/aiaiaiai-infra/nilx-web-candidate'
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+            -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "install -d -m 0700 '$dir'"
+          scp -q -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+            -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" -P "$SSH_PORT" \
+            deploy/nilx-web-candidate/update.sh "$SSH_USER@$SSH_HOST:$dir/"
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+            -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "chmod 700 '$dir/update.sh'"
+
+      - name: Run guarded update
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+            -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "bash '.local/share/aiaiaiai-infra/nilx-web-candidate/update.sh' '$OPERATION' ${IMAGE:+'$IMAGE'}"
+
+      - name: Verify external public HTTPS and JavaScript
+        if: inputs.operation != 'activate'
+        run: bash deploy/nilx-public-edge/public-smoke.sh
+
+      - name: Verify external public HTTPS and JavaScript, or restore the previous candidate
+        if: inputs.operation == 'activate'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          if bash deploy/nilx-public-edge/public-smoke.sh; then
+            echo 'The updated candidate serves public HTTPS and JavaScript.'
+            exit 0
+          fi
+          echo '::error::Public smoke failed after the update; restoring the previous candidate.' >&2
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nilx-web-candidate-ssh/known_hosts" \
+            -i "$RUNNER_TEMP/nilx-web-candidate-ssh/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "bash '.local/share/aiaiaiai-infra/nilx-web-candidate/update.sh' rollback" || {
+              echo '::error::Automated rollback failed; run this workflow with rollback.' >&2
+              exit 1
+            }
+          echo '::error::Previous candidate restored following failed external smoke.' >&2
+          exit 1
+
+      - name: Remove ephemeral SSH key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nilx-web-candidate-ssh"
