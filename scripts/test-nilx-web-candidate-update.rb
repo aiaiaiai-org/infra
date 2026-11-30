@@ -2,12 +2,14 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 # frozen_string_literal: true
 
+require "open3"
 require "yaml"
 
 workflow_path = File.expand_path("../.github/workflows/update-nilx-web-candidate.yml", __dir__)
 workflow = File.read(workflow_path, encoding: "UTF-8")
 flow = YAML.load_file(workflow_path)
-script = File.read(File.expand_path("../deploy/nilx-web-candidate/update.sh", __dir__), encoding: "UTF-8")
+script_path = File.expand_path("../deploy/nilx-web-candidate/update.sh", __dir__)
+script = File.read(script_path, encoding: "UTF-8")
 
 def require_contract(value, message)
   abort message unless value
@@ -35,5 +37,50 @@ require_contract(!script.match?(/\s(?:-p|--publish|--publish-all)(?:\s|=)/), "a 
 require_contract(!script.include?("docker volume rm") && !script.include?("docker network create"), "never remove volumes or create networks")
 require_contract(!script.include?("nilx-public-edge-managed") && !script.include?("Caddyfile"), "must not touch the ingress")
 require_contract(script.include?("/api/v1/auth/aiaiaiai/config"), "must prove the identity route through the new image")
+
+mock_host = <<~'BASH'
+  hostname() { echo edge-dev-1; }
+  id() { echo deploy; }
+  curl() { return 0; }
+  docker() {
+    printf 'docker %s\n' "$*" >&3
+    case "$*" in
+      *'{{.Name}}'*) return 1 ;;
+      *'{{.State.Running}}'*) echo true ;;
+      *'{{.Config.Image}}'*) echo old-image ;;
+      *'.NetworkSettings.Networks'*) echo nilx-candidate ;;
+      *'{{.State.Health.Status}}'*) echo healthy ;;
+      *'/aiaiaiai/config') echo '{"enabled":true}' ;;
+      'rename nilxone-web-candidate nilxone-web-candidate-previous')
+        [[ "$FAIL_STEP" != rename ]]
+        ;;
+      'start nilxone-web-candidate')
+        live_starts=$(( ${live_starts:-0} + 1 ))
+        [[ "$FAIL_STEP" != start || "$live_starts" -gt 1 ]]
+        ;;
+    esac
+  }
+  export -f hostname id curl docker
+  exec 3>&2
+  exec bash "$@"
+BASH
+
+image = "ghcr.io/nilx-one/web@sha256:#{'a' * 64}"
+live = "nilxone-web-candidate"
+previous = "#{live}-previous"
+cleanup = "docker rm --force #{live}-next"
+recovery = ["docker rm --force #{live}", "docker rename #{previous} #{live}", "docker start #{live}", cleanup]
+%w[rename start].each do |step|
+  output, status = Open3.capture2e({"FAIL_STEP" => step}, "bash", "-c", mock_host, "mock-host", script_path, "activate", image)
+  commands = output.lines.map(&:chomp)
+  swap = commands.index("docker rename #{live} #{previous}")
+  require_contract(status.exitstatus == 1 && swap, "expected activation to fail at #{step}:\n#{output}")
+  remaining = commands.drop(swap + 1)
+  if step == "rename"
+    require_contract(remaining == [cleanup], "failed rename may only clean up the probe:\n#{output}")
+  else
+    require_contract(remaining.last(recovery.length) == recovery, "failed start must restore the previous candidate:\n#{output}")
+  end
+end
 
 puts "Web candidate update is manual, attested, proven aside, reversible"

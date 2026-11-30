@@ -127,8 +127,9 @@ if [[ "$mode" == activate ]]; then
     healthy_https || echo '::error::Failed to restore the previous candidate.' >&2
     exit "$status"
   }
-  trap restore ERR
+  # Until this succeeds, the live name still belongs to the original container.
   docker rename "$live" "$previous"
+  trap restore ERR
   docker stop --time 15 "$previous" >/dev/null
   create_like "$live" "$previous" "$image"
   docker start "$live" >/dev/null
