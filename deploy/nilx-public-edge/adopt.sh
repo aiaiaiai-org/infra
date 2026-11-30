@@ -22,7 +22,10 @@ for volume in nilx-public-edge-caddy-data nilx-public-edge-caddy-config; do
 done
 docker image inspect "$image" >/dev/null
 test "$(docker inspect -f '{{.State.Health.Status}}' "$candidate")" = healthy
-test "$(docker inspect -f '{{.Config.Image}}' "$candidate")" = 'ghcr.io/nilx-one/web@sha256:de655de0c264dfa5b589fa2513d57fe0e9168d02c92a298771e7181d2d609d90'
+# The candidate's image is owned by "Update the public nilx.one Web candidate"
+# (deploy/nilx-web-candidate/update.sh); here it only has to be a pinned
+# nilx-one/web digest.
+[[ "$(docker inspect -f '{{.Config.Image}}' "$candidate")" =~ ^ghcr\.io/nilx-one/web@sha256:[0-9a-f]{64}$ ]]
 docker run --rm --network "$network" --security-opt no-new-privileges:true \
   --volume "$config:/etc/caddy/Caddyfile:ro" "$image" \
   caddy validate --config /etc/caddy/Caddyfile >/dev/null

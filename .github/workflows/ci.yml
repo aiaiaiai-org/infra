@@ -92,6 +92,11 @@ jobs:
       - name: Validate Web candidate workflow boundaries
         run: ruby scripts/test-nilx-web-candidate-workflow.rb
 
+      - name: Validate Web candidate update boundaries
+        run: |
+          bash -n deploy/nilx-web-candidate/update.sh
+          ruby scripts/test-nilx-web-candidate-update.rb
+
       - name: Test delivery planner
         run: ruby scripts/test-plan-deliveries.rb
 
