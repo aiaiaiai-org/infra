@@ -111,6 +111,23 @@ abort error unless collector_env
 abort "collector received more than the database URL" unless
   collector_env == ["TRADING_LAB_DATABASE_URL=postgres://market:x@market-postgres-production:1927/market\n"]
 
+# The lead screener: the collector's contract with its own command, and no other setting.
+screener = load_contract.call("contracts/services/market-trading-lab-lead-screener.yaml")
+scr = screener.fetch("spec")
+abort "screener owner" unless screener.dig("metadata", "owner") == "0xda-market/trading-lab"
+abort "invalid screener settings" unless
+  scr["deployment"] == "production" && scr["network"] == "nilx-candidate" && scr["aliases"] == ["market-trading-lab-lead-screener"] &&
+  scr["healthKind"] == "process" && !scr.key?("public") && scr["delivery"] == production_delivery &&
+  scr.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab screen-leaders] && !scr.dig("runtime").key?("environment")
+abort "screener must take its secrets from Core's envelope" unless scr.dig("runtime", "secretsFrom") == "market-api-production"
+abort "screener must hold only the database URL" unless scr.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
+abort "missing screener placement" unless server.dig("spec", "workloads").include?("market-trading-lab-lead-screener")
+abort "screener must not have a public route" if edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-lead-screener" }
+screener_env, error = take_from_core.call(scr.dig("runtime", "secrets"), CORE_ENVELOPE)
+abort error unless screener_env
+abort "screener received more than the database URL" unless
+  screener_env == ["TRADING_LAB_DATABASE_URL=postgres://market:x@market-postgres-production:1927/market\n"]
+
 # The lead position watcher: the collector's contract with its own command and one non-secret list.
 watcher = load_contract.call("contracts/services/market-trading-lab-lead-watcher.yaml")
 wat = watcher.fetch("spec")

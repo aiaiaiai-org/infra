@@ -54,7 +54,9 @@ Trading Lab is part of production Market and runs on its capacity. It has no dat
 
 ```text
 market-api-production ── envelope ─┬─> market-trading-lab              TRADING_LAB_SERVICE_TOKEN, TRADING_LAB_DATABASE_URL
-                                    └─> market-trading-lab-okx-collector TRADING_LAB_DATABASE_URL
+                                    ├─> market-trading-lab-okx-collector TRADING_LAB_DATABASE_URL
+                                    ├─> market-trading-lab-lead-watcher  TRADING_LAB_DATABASE_URL
+                                    └─> market-trading-lab-lead-screener TRADING_LAB_DATABASE_URL
                                           │
                                           └─> market-postgres-production:1927/market, schema trading_lab
 market-trading-lab-development            no database
@@ -64,6 +66,7 @@ market-trading-lab-development            no database
 - **Trust.** Trading Lab code runs with Market's database role and could, through a bug, reach Market data. That is the price of not separating it from Core. Its schema separation keeps the two migration histories apart; it is not an access boundary.
 - **Production only.** `market-trading-lab-development` is legacy manual-only and migrates at boot; given a database it would migrate production data with unreleased code. It keeps simulating without history.
 - **Lead position watcher.** `market-trading-lab-lead-watcher` runs the same release image with `bin/trading-lab watch-leaders`: it reads the public OKX lead trader endpoints for the traders listed in `TRADING_LAB_WATCH_LEADERS` (public OKX unique codes in its contract, not a secret) and writes openings and disappearances, with the lag at which it saw them, to the research database. It has no listener, no key, no service token and sends no notification. Run exactly one instance: event ids are a sequence, not commit order. Its delivery waits for the current Trading Lab delivery, like the collector's. Editing the list redeploys the watcher even when the image and secret envelope are unchanged. To stop the watcher, keep the contract and set `TRADING_LAB_WATCH_LEADERS=` to an empty value. Reconciliation stops the existing container without requiring Trading Lab or its image, and saves a successful stop record. A nonempty list enables the watcher again. Keep the contract until the stop is confirmed if the workload is being retired.
+- **Lead screener.** `market-trading-lab-lead-screener` runs the release image with `bin/trading-lab screen-leaders`: once a day it replays the recent closed positions of the OKX leaderboard's first 50 traders as a follower would have copied them (public endpoints only, paper only) and writes the screening to the research database; the watcher then also follows the 10 best traders of the latest screening. A screening takes about 10–15 minutes and starts again at every restart. No listener, no key, no service token, no setting; its delivery waits for the current Trading Lab delivery, like the collector's.
 - **Collectors.** `market-trading-lab-okx-collector` runs the release image with `bin/trading-lab collect-okx`: read-only public OKX tickers, no listener, health is the process staying up. A Telegram collector joins once a channel list is chosen, as its own contract with `TRADING_LAB_TELEGRAM_CHANNELS` and the same `secretsFrom`.
 - **Growth.** The OKX collector writes about 345,000 rows a day at its defaults. There is no retention yet; watch the volume's disk on edge-dev-1.
 - **Backups.** Market's backup (`docs/market-postgres-production.md`, step 3) is a dump of the `market` database, so it covers the `trading_lab` schema too; its restore test must include it.

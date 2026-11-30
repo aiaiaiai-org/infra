@@ -23,9 +23,13 @@ spec:
       - bin/trading-lab
       - watch-leaders
     # Public OKX lead trader codes, not a secret. Edit this list to change who is watched; the
-    # watcher keeps one baseline per trader, so adding one never raises false openings.
+    # watcher keeps one baseline per trader, so adding one never raises false openings. The
+    # watcher also follows the 10 best traders of the latest screening (market-trading-lab-lead-screener)
+    # and every subscribed trader, so this list only needs the traders watched regardless.
+    # CEB867A1A00B6682, 1761D578C7A15813, FE701D3CB0AC0E8F and 74F7C7A53CD18275 were removed on
+    # 2026-11-30: replayed as a follower would copy them, each lost money.
     environment:
-      - TRADING_LAB_WATCH_LEADERS=CEB867A1A00B6682,1761D578C7A15813,FE701D3CB0AC0E8F,74F7C7A53CD18275,757CC8A7D7FAC010
+      - TRADING_LAB_WATCH_LEADERS=757CC8A7D7FAC010
     # Its only credential is Market's database URL, taken from Core's envelope. It holds no
     # service token and no exchange key. Exactly one instance may run: event ids are not commit order.
     secretsFrom: market-api-production
