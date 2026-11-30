@@ -21,6 +21,7 @@ spec:
       - DEPLOY_ENV=production
       - MARKET_CORE_ENV=production
       - PORT=1927
+      - WATCH_LIST_STATE_DIR=/data/watch-lists
       - REGISTER_TELEGRAM_WEBHOOK=0
       - REGISTER_TELEGRAM_WEBAPP=0
       - TRADING_LAB_ORIGIN=http://market-trading-lab:1927
@@ -28,6 +29,8 @@ spec:
       - PRISM_HUB_BASE_URL=https://api.aiaiaiai.org/prism-hub
       - NILX_IDENTITY_URL=https://nilx.one
       - NILX_LINK_URL=https://nilx.one/
+    volumes:
+      - market-bot-production-state:/data
     secrets:
       - TELEGRAM_BOT_TOKEN=TELEGRAM_BOT_TOKEN
       - TELEGRAM_WEBHOOK_SECRET=TELEGRAM_WEBHOOK_SECRET

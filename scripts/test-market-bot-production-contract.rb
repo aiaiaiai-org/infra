@@ -29,6 +29,7 @@ environment = runtime.fetch("environment")
   DEPLOY_ENV=production
   MARKET_CORE_ENV=production
   PORT=1927
+  WATCH_LIST_STATE_DIR=/data/watch-lists
   REGISTER_TELEGRAM_WEBHOOK=0
   REGISTER_TELEGRAM_WEBAPP=0
   TRADING_LAB_ORIGIN=http://market-trading-lab:1927
@@ -36,6 +37,8 @@ environment = runtime.fetch("environment")
   NILX_IDENTITY_URL=https://nilx.one
   NILX_LINK_URL=https://nilx.one/
 ].each { |key| abort "missing safe production environment #{key}" unless environment.include?(key) }
+abort "production watch lists require a persistent volume" unless
+  runtime.fetch("volumes").include?("market-bot-production-state:/data")
 abort "production credentials cannot be plain environment strings" if
   environment.any? { |line| line.start_with?("TELEGRAM_BOT_TOKEN=", "MARKET_API_TOKEN=", "PRISM_MARKET_HUB_TOKEN=") }
 
