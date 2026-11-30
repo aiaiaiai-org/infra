@@ -66,17 +66,29 @@ jobs:
           test "$(hostname)" = edge-dev-1
           test "$(id -un)" = deploy
           web=nilxone-web-candidate
-          test "$(docker inspect --format '{{.State.Running}}' "$web")" = true
-          docker inspect --format '{{range .Mounts}}{{if and (eq .Destination "/srv/map-data") (eq .Type "volume") (not .RW)}}{{println .Name}}{{end}}{{end}}' "$web"
+          if [[ "$(docker inspect --format '{{.State.Running}}' "$web")" != true ]]; then
+            echo "Web container $web is not running" >&2
+            exit 1
+          fi
+          docker inspect --format '{{range .Mounts}}{{if and (eq .Destination "/srv/map-data") (eq .Type "volume") (not .RW)}}{{.Name}}{{end}}{{end}}' "$web"
           docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$web"
           REMOTE
           )"
           mapfile -t fields <<< "$mount_info"
-          test "${#fields[@]}" -eq 2
+          if [[ "${#fields[@]}" -ne 2 ]]; then
+            echo 'Expected two Docker inspect fields for the live Web container' >&2
+            exit 1
+          fi
           volume="${fields[0]}"
           revision="${fields[1]}"
-          case "$volume" in nilx-candidate-map-data|nilxone-web-map-data) ;; *) exit 1 ;; esac
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          case "$volume" in
+            nilx-candidate-map-data|nilxone-web-map-data) ;;
+            *) echo 'Live Web container has no supported read-only map-data volume' >&2; exit 1 ;;
+          esac
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Live Web image has no valid source revision label' >&2
+            exit 1
+          fi
           printf 'volume=%s\nrevision=%s\n' "$volume" "$revision" >> "$GITHUB_OUTPUT"
 
       - name: Check out the deployed Web map tooling
