@@ -26,6 +26,11 @@ require_contract(workflow.include?("gh attestation verify") && workflow.include?
   workflow.include?("--deny-self-hosted-runners"), "image provenance must be verified")
 require_contract(workflow.include?("group: nilx-public-ingress-edge-dev-1"), "must share the ingress concurrency group")
 require_contract(!workflow.include?("INFRA_DEPLOY_TOKEN") && !workflow.include?("repository_dispatch"), "no PATs or cross-repo dispatch")
+pull_step = flow.dig("jobs", "update", "steps").find { |step| step["name"] == "Pull verified image with ephemeral registry login" }
+require_contract(pull_step && pull_step["if"] == "inputs.operation != 'rollback'", "only validate and activate pull an image")
+require_contract(pull_step["run"].include?("docker login ghcr.io") && pull_step["run"].include?("--password-stdin") &&
+  pull_step["run"].include?("DOCKER_CONFIG") && pull_step["run"].include?("docker pull"), "use an ephemeral registry login for the pull")
+require_contract(!script.include?("docker pull"), "the host script must use the pre-pulled digest")
 require_contract(workflow.include?("bash deploy/nilx-public-edge/public-smoke.sh"), "public smoke must run")
 require_contract(workflow.include?("update.sh' rollback"), "a failed public smoke must roll back")
 

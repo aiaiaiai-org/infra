@@ -88,7 +88,7 @@ probe_inside() {
 prove() {
   local image=$1
   docker rm --force "$probe" >/dev/null 2>&1 || true
-  docker pull --quiet "$image" >/dev/null
+  docker image inspect "$image" >/dev/null
   create_like "$probe" "$live" "$image"
   docker start "$probe" >/dev/null
   await_healthy "$probe"
