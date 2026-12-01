@@ -1,6 +1,6 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-"""Runs on edge-prod-1; no deployment, migrations, shell evaluation or network."""
+"""Runs on the selected Identity host; no deployment, migrations, shell evaluation or network."""
 
 import base64
 import hashlib
@@ -17,7 +17,16 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def docker_command(container, binary, args):
+TARGETS = {
+    "edge-prod-1": ("nilxone-identity", "nilxone-identity-data"),
+    "edge-dev-1": ("nilxone-identity-fresh", "nilxone-identity-fresh-data"),
+}
+
+
+def docker_command(container, binary, args, target="edge-prod-1"):
+    _, volume = TARGETS[target]
+    if target == "edge-dev-1":
+        require(args == ["list", "bonds"], "only human Bond listing is supported on edge-dev-1")
     require(container["State"]["Running"], "identity is not running")
     require(container["State"].get("Health", {}).get("Status") == "healthy", "identity is not healthy")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", container["Image"]), "invalid live image id")
@@ -26,12 +35,12 @@ def docker_command(container, binary, args):
     require(env.get("DATABASE_URL") == "sqlite:///data/identity.db", "unexpected production database")
     mounts = [m for m in container["Mounts"] if m["Destination"] == "/data"]
     require(len(mounts) == 1 and mounts[0].get("Type") == "volume"
-            and mounts[0].get("Name") == "nilxone-identity-data", "unexpected production volume")
+            and mounts[0].get("Name") == volume, "unexpected production volume")
     read_only = args in [["list", "bonds"], ["list", "business-bonds"]]
     require(read_only or (len(args) == 3 and args[0] == "create-business")
             or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}),
             "unsupported operator operation")
-    mount = "type=volume,source=nilxone-identity-data,target=/data"
+    mount = f"type=volume,source={volume},target=/data"
     if read_only:
         mount += ",readonly"
     return ["docker", "run", "--rm", "--pull", "never", "--network", "none",
@@ -41,19 +50,24 @@ def docker_command(container, binary, args):
             "--entrypoint", "/operator", container["Image"], *args]
 
 
-def public_receipt(container, result, result_path):
+def public_receipt(container, result, result_path, target="edge-prod-1"):
     # infra is public: a registered-user directory is operator data, not a
     # public workflow log or downloadable GitHub artifact.
     return {"image_id": container["Image"],
             "image": container["Config"]["Image"],
             "contract_label": (container["Config"].get("Labels") or {}).get("one.nilx.identity.contract"),
-            "volume": "nilxone-identity-data", "result_file": str(result_path),
+            "volume": TARGETS[target][1], "result_file": str(result_path),
             "row_count": len(result["bonds"]) if "bonds" in result else None,
             "status": result.get("status", "listed")}
 
 
+def pub_dress_only(result):
+    return {"bonds": [{"pub_dress": row["pub_dress"]} for row in result["bonds"]]}
+
+
 def main():
-    directory, encoded, digest = sys.argv[1:]
+    directory, encoded, digest, target = sys.argv[1:]
+    require(target in TARGETS, "unknown operator target")
     require(re.fullmatch(r"/tmp/nilxone-operator\.[A-Za-z0-9]{10}", directory), "invalid temporary directory")
     binary = Path(directory) / "nilxone-identity-operator"
     require(binary.is_file() and not binary.is_symlink(), "missing operator binary")
@@ -63,14 +77,16 @@ def main():
     require(set(request) == {"schema", "args"} and request["schema"] == 1, "unknown request schema")
     args = request["args"]
     require(isinstance(args, list) and all(isinstance(v, str) and 0 < len(v) <= 256 for v in args), "invalid arguments")
-    container = json.loads(subprocess.check_output(["docker", "inspect", "nilxone-identity"], text=True))[0]
-    command = docker_command(container, str(binary), args)
+    container = json.loads(subprocess.check_output(["docker", "inspect", TARGETS[target][0]], text=True))[0]
+    command = docker_command(container, str(binary), args, target)
     result = json.loads(subprocess.check_output(command, text=True))
+    if target == "edge-dev-1":
+        result = pub_dress_only(result)
     result_path = Path(directory) / "result.json"
     fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as output:
         json.dump(result, output, ensure_ascii=False)
-    print(json.dumps(public_receipt(container, result, result_path), ensure_ascii=False))
+    print(json.dumps(public_receipt(container, result, result_path, target), ensure_ascii=False))
 
 
 if __name__ == "__main__":

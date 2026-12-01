@@ -10,6 +10,13 @@ on:
         description: Successful fresh Core operator request run ID (master only)
         required: true
         type: string
+      target:
+        description: Use edge-dev-1 to export registered human Bond addresses
+        type: choice
+        options:
+          - edge-dev-1
+          - edge-prod-1
+        default: edge-dev-1
 
 permissions:
   contents: read
@@ -27,8 +34,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
-      name: edge-prod-1
+      name: ${{ inputs.target }}
     env:
+      IDENTITY_OPERATOR_TARGET: ${{ inputs.target }}
       SSH_PORT: ${{ vars.SSH_PORT || '22' }}
       OPERATOR_ACTOR_IDS: ${{ vars.IDENTITY_OPERATOR_ACTOR_IDS || '75973992,300452669' }}
     steps:
@@ -41,13 +49,18 @@ jobs:
           REQUEST_RUN_ID: ${{ inputs.request_run_id }}
           CALLER_ACTOR_ID: ${{ github.actor_id }}
         run: |
+          [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 || "$IDENTITY_OPERATOR_TARGET" == edge-prod-1 ]]
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python3 scripts/identity-operator-request.py "$REQUEST_RUN_ID"
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            jq -e '.args == ["list", "bonds"]' operator-bundle/request.json > /dev/null
+          fi
       - name: Configure existing infra SSH access
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
         run: |
           set -Eeuo pipefail
           test -n "$SSH_HOST" && test -n "$SSH_USER" && test -n "$SSH_PRIVATE_KEY"
@@ -55,7 +68,14 @@ jobs:
           install -m 0700 -d "$HOME/.ssh"
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
           chmod 0600 "$HOME/.ssh/id_ed25519"
-          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+            label="$SSH_HOST"
+            if [[ "$SSH_PORT" != 22 ]]; then label="[$SSH_HOST]:$SSH_PORT"; fi
+            printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          fi
           test -s "$HOME/.ssh/known_hosts"
       - name: Execute against verified production Identity volume
         env:
@@ -63,26 +83,26 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
           set -Eeuo pipefail
-          ssh_args=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT")
+          ssh_args=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT")
           remote="$(ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" 'mktemp -d /tmp/nilxone-operator.XXXXXXXXXX')"
           [[ "$remote" =~ ^/tmp/nilxone-operator\.[A-Za-z0-9]{10}$ ]]
           cleanup() { ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" "rm -f '$remote/nilxone-identity-operator'; rmdir '$remote' 2>/dev/null || true" || true; }
           trap cleanup EXIT
           chmod 0555 operator-bundle/nilxone-identity-operator
-          scp -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -P "$SSH_PORT" \
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/id_ed25519" -P "$SSH_PORT" \
             operator-bundle/nilxone-identity-operator "$SSH_USER@$SSH_HOST:$remote/nilxone-identity-operator"
           encoded="$(base64 -w0 operator-bundle/request.json)"
           digest="$(python3 -c 'import json; print(json.load(open("operator-provenance.json"))["tool_sha256"])')"
           ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" \
-            "python3 - '$remote' '$encoded' '$digest'" < scripts/execute-identity-operator.py > operator-result.json
+            "python3 - '$remote' '$encoded' '$digest' '$IDENTITY_OPERATOR_TARGET'" < scripts/execute-identity-operator.py > operator-result.json
           python3 -m json.tool operator-result.json
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
+          import json, os
           result = json.load(open('operator-result.json'))
           print('## Observed execution receipt')
           print('Status:', result['status'])
           print('Listed rows:', result['row_count'])
-          print('Read the private result on edge-prod-1:')
+          print('Read the private result on ' + os.environ['IDENTITY_OPERATOR_TARGET'] + ':')
           print('```bash')
           print('sudo cat ' + result['result_file'])
           print('```')

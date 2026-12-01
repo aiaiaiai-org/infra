@@ -133,6 +133,20 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(mutation[mutation.index("--network") + 1], "none")
         self.assertEqual(mutation[mutation.index("--pull") + 1], "never")
 
+    def test_fresh_listing_exports_only_addresses_and_rejects_writes(self):
+        container = self.container()
+        target = "edge-dev-1"
+        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
+        listing = execute.docker_command(container, "/tmp/operator", ["list", "bonds"], target)
+        self.assertIn("type=volume,source=nilxone-identity-fresh-data,target=/data,readonly", listing)
+        with self.assertRaises(ValueError):
+            execute.docker_command(container, "/tmp/operator", ["create-business", "0xdtest", "0x1alice"], target)
+        with self.assertRaises(ValueError):
+            execute.docker_command(self.container(), "/tmp/operator", ["list", "bonds"], target)
+        result = {"bonds": [{"pub_dress": "0x1alice", "global_role": "admin"}]}
+        self.assertEqual(execute.pub_dress_only(result), {"bonds": [{"pub_dress": "0x1alice"}]})
+        self.assertEqual(execute.pub_dress_only({"bonds": []}), {"bonds": []})
+
     def test_public_receipt_never_exports_registered_users(self):
         result = {"bonds": [{"pub_dress": "0x1private-directory-entry", "global_role": "admin"}]}
         receipt = execute.public_receipt(self.container(), result, "/tmp/private/result.json")
