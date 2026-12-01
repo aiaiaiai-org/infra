@@ -147,6 +147,30 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(execute.pub_dress_only(result), {"bonds": [{"pub_dress": "0x1alice"}]})
         self.assertEqual(execute.pub_dress_only({"bonds": []}), {"bonds": []})
 
+    def test_export_is_sent_only_to_the_configured_private_chat(self):
+        container = self.container()
+        container["Config"]["Env"].append("TELEGRAM_BOT_TOKEN=123:fake")
+        with tempfile.TemporaryDirectory() as path:
+            result = Path(path) / "result.json"
+            result.write_text('{"bonds":[{"pub_dress":"0x1alice"}]}')
+            with mock.patch.object(execute, "urlopen") as open_url, \
+                 mock.patch.object(execute.json, "load", side_effect=[
+                     {"ok": True, "result": {"id": 42, "type": "private"}},
+                     {"ok": True, "result": {"chat": {"id": 42}, "document": {}}},
+                 ]):
+                execute.send_owner_export(container, "42", result)
+                self.assertEqual(open_url.call_count, 2)
+                request = open_url.call_args.args[0]
+                self.assertTrue(request.full_url.endswith("/sendDocument"))
+                self.assertIn(b"0x1alice", request.data)
+            with mock.patch.object(execute, "urlopen") as open_url, \
+                 mock.patch.object(execute.json, "load", return_value={
+                     "ok": True, "result": {"id": 42, "type": "supergroup"},
+                 }):
+                with self.assertRaises(ValueError):
+                    execute.send_owner_export(container, "42", result)
+                self.assertEqual(open_url.call_count, 1)
+
     def test_public_receipt_never_exports_registered_users(self):
         result = {"bonds": [{"pub_dress": "0x1private-directory-entry", "global_role": "admin"}]}
         receipt = execute.public_receipt(self.container(), result, "/tmp/private/result.json")

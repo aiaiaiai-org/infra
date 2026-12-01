@@ -1,6 +1,6 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-"""Runs on the selected Identity host; no deployment, migrations, shell evaluation or network."""
+"""Runs on the selected Identity host; no deployment, migrations, shell evaluation or database writes for listings."""
 
 import base64
 import hashlib
@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.request import Request, urlopen
+from uuid import uuid4
 
 
 def require(condition, message):
@@ -65,8 +67,39 @@ def pub_dress_only(result):
     return {"bonds": [{"pub_dress": row["pub_dress"]} for row in result["bonds"]]}
 
 
+def send_owner_export(container, chat_id, result_path):
+    require(re.fullmatch(r"[1-9][0-9]{0,15}", chat_id), "invalid owner chat")
+    env = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
+    token = env.get("TELEGRAM_BOT_TOKEN", "")
+    require(re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token), "missing bot token")
+
+    def telegram(method, payload, content_type):
+        request = Request(f"https://api.telegram.org/bot{token}/{method}", data=payload,
+                          headers={"Content-Type": content_type})
+        with urlopen(request, timeout=30) as response:
+            body = json.load(response)
+        require(body.get("ok") is True, "Telegram rejected the request")
+        return body["result"]
+
+    chat = telegram("getChat", json.dumps({"chat_id": int(chat_id)}).encode(), "application/json")
+    require(chat.get("id") == int(chat_id) and chat.get("type") == "private",
+            "configured Telegram recipient is not a private chat")
+
+    boundary = uuid4().hex
+    prefix = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="protect_content"\r\n\r\ntrue\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="pub_dress.json"\r\n'
+        'Content-Type: application/json\r\n\r\n'
+    ).encode()
+    payload = prefix + result_path.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+    message = telegram("sendDocument", payload, f"multipart/form-data; boundary={boundary}")
+    require(message.get("chat", {}).get("id") == int(chat_id) and "document" in message,
+            "Telegram did not confirm owner delivery")
+
+
 def main():
-    directory, encoded, digest, target = sys.argv[1:]
+    directory, encoded, digest, target, owner_chat_id = sys.argv[1:]
     require(target in TARGETS, "unknown operator target")
     require(re.fullmatch(r"/tmp/nilxone-operator\.[A-Za-z0-9]{10}", directory), "invalid temporary directory")
     binary = Path(directory) / "nilxone-identity-operator"
@@ -86,7 +119,15 @@ def main():
     fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as output:
         json.dump(result, output, ensure_ascii=False)
-    print(json.dumps(public_receipt(container, result, result_path, target), ensure_ascii=False))
+    receipt = public_receipt(container, result, result_path, target)
+    if target == "edge-dev-1":
+        try:
+            send_owner_export(container, owner_chat_id, result_path)
+            receipt["telegram_delivery"] = "sent"
+        except (OSError, ValueError, KeyError, TypeError):
+            # Telegram errors can contain the token-bearing request URL.
+            receipt["telegram_delivery"] = "unconfirmed"
+    print(json.dumps(receipt, ensure_ascii=False))
 
 
 if __name__ == "__main__":

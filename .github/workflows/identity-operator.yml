@@ -79,10 +79,14 @@ jobs:
           test -s "$HOME/.ssh/known_hosts"
       - name: Execute against verified production Identity volume
         env:
+          OWNER_CHAT_ID: ${{ secrets.NILX_OPERATOR_TELEGRAM_CHAT_ID }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
           set -Eeuo pipefail
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            [[ "$OWNER_CHAT_ID" =~ ^[1-9][0-9]{0,15}$ ]] || { echo "::error::Configure the owner private Telegram chat ID in edge-dev-1"; exit 1; }
+          fi
           ssh_args=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT")
           remote="$(ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" 'mktemp -d /tmp/nilxone-operator.XXXXXXXXXX')"
           [[ "$remote" =~ ^/tmp/nilxone-operator\.[A-Za-z0-9]{10}$ ]]
@@ -94,7 +98,7 @@ jobs:
           encoded="$(base64 -w0 operator-bundle/request.json)"
           digest="$(python3 -c 'import json; print(json.load(open("operator-provenance.json"))["tool_sha256"])')"
           ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" \
-            "python3 - '$remote' '$encoded' '$digest' '$IDENTITY_OPERATOR_TARGET'" < scripts/execute-identity-operator.py > operator-result.json
+            "python3 - '$remote' '$encoded' '$digest' '$IDENTITY_OPERATOR_TARGET' '${OWNER_CHAT_ID:-}'" < scripts/execute-identity-operator.py > operator-result.json
           python3 -m json.tool operator-result.json
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, os
@@ -102,12 +106,15 @@ jobs:
           print('## Observed execution receipt')
           print('Status:', result['status'])
           print('Listed rows:', result['row_count'])
+          if 'telegram_delivery' in result:
+              print('Private Telegram delivery to 0x0sky:', result['telegram_delivery'])
           print('Read the private result on ' + os.environ['IDENTITY_OPERATOR_TARGET'] + ':')
           print('```bash')
           print('sudo cat ' + result['result_file'])
           print('```')
           print('The result file is mode 0600 inside a mode 0700 directory; its contents are not uploaded to GitHub.')
           PY
+          jq -e '.telegram_delivery != "unconfirmed"' operator-result.json >/dev/null
       - name: Preserve observed result and source provenance
         if: success()
         uses: actions/upload-artifact@v4
