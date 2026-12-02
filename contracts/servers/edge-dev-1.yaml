@@ -23,6 +23,8 @@ spec:
   # managed ingress. Its contracts describe that placement; delivery stays manual.
   workloads:
     - prism-postgres
+    - prism-state-postgres
+    - prism-state
     - prism-hub
     - prism-hubot
     - prism-ai-tts
