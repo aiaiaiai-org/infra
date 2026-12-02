@@ -108,11 +108,12 @@ jobs:
           print('Listed rows:', result['row_count'])
           if 'telegram_delivery' in result:
               print('Private Telegram delivery to 0x0sky:', result['telegram_delivery'])
-          print('Read the private result on ' + os.environ['IDENTITY_OPERATOR_TARGET'] + ':')
-          print('```bash')
-          print('sudo cat ' + result['result_file'])
-          print('```')
-          print('The result file is mode 0600 inside a mode 0700 directory; its contents are not uploaded to GitHub.')
+          if 'result_file' in result:
+              print('Read the private result on ' + os.environ['IDENTITY_OPERATOR_TARGET'] + ':')
+              print('```bash')
+              print('sudo cat ' + result['result_file'])
+              print('```')
+              print('The result file is mode 0600 inside a mode 0700 directory; its contents are not uploaded to GitHub.')
           PY
           jq -e '.telegram_delivery != "unconfirmed"' operator-result.json >/dev/null
       - name: Preserve observed result and source provenance

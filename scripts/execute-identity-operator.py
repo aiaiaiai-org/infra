@@ -25,7 +25,7 @@ TARGETS = {
 }
 
 
-def docker_command(container, binary, args, target="edge-prod-1"):
+def docker_command(container, binary, args, target="edge-prod-1", *, recipient=None):
     _, volume = TARGETS[target]
     if target == "edge-dev-1":
         require(args == ["list", "bonds"], "only human Bond listing is supported on edge-dev-1")
@@ -45,6 +45,10 @@ def docker_command(container, binary, args, target="edge-prod-1"):
     mount = f"type=volume,source={volume},target=/data"
     if read_only:
         mount += ",readonly"
+    if recipient is not None:
+        require(target == "edge-dev-1", "recipient verification requires edge-dev-1")
+        bot_id, chat_id = recipient
+        args = ["verify-telegram-recipient", "0x0sky", bot_id, chat_id]
     return ["docker", "run", "--rm", "--pull", "never", "--network", "none",
             "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--user", "identity", "--env", "DATABASE_URL=sqlite:///data/identity.db",
@@ -52,13 +56,14 @@ def docker_command(container, binary, args, target="edge-prod-1"):
             "--entrypoint", "/operator", container["Image"], *args]
 
 
-def public_receipt(container, result, result_path, target="edge-prod-1"):
+def public_receipt(container, result, result_path=None, target="edge-prod-1"):
     # infra is public: a registered-user directory is operator data, not a
     # public workflow log or downloadable GitHub artifact.
     return {"image_id": container["Image"],
             "image": container["Config"]["Image"],
             "contract_label": (container["Config"].get("Labels") or {}).get("one.nilx.identity.contract"),
-            "volume": TARGETS[target][1], "result_file": str(result_path),
+            "volume": TARGETS[target][1],
+            **({"result_file": str(result_path)} if result_path is not None else {}),
             "row_count": len(result["bonds"]) if "bonds" in result else None,
             "status": result.get("status", "listed")}
 
@@ -67,11 +72,18 @@ def pub_dress_only(result):
     return {"bonds": [{"pub_dress": row["pub_dress"]} for row in result["bonds"]]}
 
 
-def send_owner_export(container, chat_id, result_path):
+def send_owner_export(container, binary, args, chat_id, export):
     require(re.fullmatch(r"[1-9][0-9]{0,15}", chat_id), "invalid owner chat")
     env = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
     token = env.get("TELEGRAM_BOT_TOKEN", "")
-    require(re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token), "missing bot token")
+    require(re.fullmatch(r"[1-9][0-9]{0,15}:[A-Za-z0-9_-]+", token), "missing bot token")
+    bot_id = token.split(":", 1)[0]
+    verification = docker_command(container, binary, args, "edge-dev-1", recipient=(bot_id, chat_id))
+    verified = subprocess.run(verification, capture_output=True, text=True, check=False)
+    require(verified.returncode == 0, "Core operator could not verify the Telegram recipient")
+    proof = json.loads(verified.stdout)
+    require(isinstance(proof, dict) and proof.get("verified") is True,
+            "recipient does not have a verified 0x0sky session on this bot")
 
     def telegram(method, payload, content_type):
         request = Request(f"https://api.telegram.org/bot{token}/{method}", data=payload,
@@ -92,7 +104,7 @@ def send_owner_export(container, chat_id, result_path):
         f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="pub_dress.json"\r\n'
         'Content-Type: application/json\r\n\r\n'
     ).encode()
-    payload = prefix + result_path.read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+    payload = prefix + json.dumps(export, ensure_ascii=False).encode() + f'\r\n--{boundary}--\r\n'.encode()
     message = telegram("sendDocument", payload, f"multipart/form-data; boundary={boundary}")
     require(message.get("chat", {}).get("id") == int(chat_id) and "document" in message,
             "Telegram did not confirm owner delivery")
@@ -115,18 +127,19 @@ def main():
     result = json.loads(subprocess.check_output(command, text=True))
     if target == "edge-dev-1":
         result = pub_dress_only(result)
-    result_path = Path(directory) / "result.json"
-    fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as output:
-        json.dump(result, output, ensure_ascii=False)
-    receipt = public_receipt(container, result, result_path, target)
-    if target == "edge-dev-1":
+        receipt = public_receipt(container, result, target=target)
         try:
-            send_owner_export(container, owner_chat_id, result_path)
+            send_owner_export(container, str(binary), args, owner_chat_id, result)
             receipt["telegram_delivery"] = "sent"
         except (OSError, ValueError, KeyError, TypeError):
             # Telegram errors can contain the token-bearing request URL.
             receipt["telegram_delivery"] = "unconfirmed"
+    else:
+        result_path = Path(directory) / "result.json"
+        fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as output:
+            json.dump(result, output, ensure_ascii=False)
+        receipt = public_receipt(container, result, result_path, target)
     print(json.dumps(receipt, ensure_ascii=False))
 
 
