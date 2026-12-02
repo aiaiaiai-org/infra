@@ -1,0 +1,37 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: prism-state
+  owner: aiaiaiai-org/prism
+spec:
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - prism-state
+  # Serves records to prism-hub on a Unix socket in prism-state-socket and opens no port. It reaches
+  # its database through prism-state-db-socket with a role that needs no password, so it has no
+  # secret at all. Health is the process staying up: it exits when the database or socket fails.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    command:
+      - prism-state
+    environment:
+      - PRISM_STATE_SOCKET=/run/prism-state/state.sock
+      - PGHOST=/var/run/postgresql
+      - PGUSER=prism_state
+      - PGDATABASE=prism_state
+    labels:
+      - org.aiaiaiai.product=prism
+      - org.aiaiaiai.service=prism-state
+    volumes:
+      - prism-state-socket:/run/prism-state
+      - prism-state-db-socket:/var/run/postgresql
+  delivery:
+    mode: manual
+    image: ghcr.io/aiaiaiai-org/prism
+    branch: master
+    signerWorkflow: .github/workflows/publish.yml

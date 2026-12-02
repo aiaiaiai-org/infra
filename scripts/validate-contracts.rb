@@ -15,9 +15,10 @@ SECRET_MAPPING_PATTERN = /\A([A-Z][A-Z0-9_]*)=([A-Z][A-Z0-9_]*)\z/
 INFRA_OWNED_PLACEMENTS = {
   "market-postgres-production" => "edge-dev-1",
   "prism-postgres" => "edge-dev-1",
+  "prism-state-postgres" => "edge-dev-1",
 }.freeze
 # The Prism chain, its Telegram bot and the 0x1 product (nilx-one/*) run on edge-dev-1.
-EDGE_DEV_1_WORKLOADS = %w[prism-hub prism-hubot prism-ai-tts h-ua-bot 4x-errors nilxone-web nilxone-telegram nilxone-discord nilxone-identity market-api-production market-bot-production market-webapp-production market-trading-lab market-trading-lab-lead-screener market-trading-lab-lead-watcher market-trading-lab-okx-collector].freeze
+EDGE_DEV_1_WORKLOADS = %w[prism-state prism-hub prism-hubot prism-ai-tts h-ua-bot 4x-errors nilxone-web nilxone-telegram nilxone-discord nilxone-identity market-api-production market-bot-production market-webapp-production market-trading-lab market-trading-lab-lead-screener market-trading-lab-lead-watcher market-trading-lab-okx-collector].freeze
 
 
 def load_yaml(path)

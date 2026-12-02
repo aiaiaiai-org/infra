@@ -1,0 +1,36 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: prism-state-postgres
+  owner: aiaiaiai-org/infra
+spec:
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - prism-state-postgres
+  # The operational state of Prism, apart from prism-hub's database. It listens on no network
+  # address: `-h localhost` keeps TCP inside the container, so nothing on nilx-candidate can reach it.
+  # The only way in is the socket in prism-state-db-socket, mounted by prism-state alone, which is
+  # why no password exists for it. Health is the process staying up.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    # postgres:18.6-alpine3.24, the digest already reviewed for prism-postgres.
+    image: postgres@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    command:
+      - postgres
+      - -h
+      - localhost
+    environment:
+      - POSTGRES_USER=prism_state
+      - POSTGRES_DB=prism_state
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    labels:
+      - org.aiaiaiai.product=prism
+      - org.aiaiaiai.service=state-postgres
+    volumes:
+      - prism-state-postgres-data:/var/lib/postgresql
+      - prism-state-db-socket:/var/run/postgresql
