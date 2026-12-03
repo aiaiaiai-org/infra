@@ -89,6 +89,9 @@ jobs:
           docker run --rm -v "$PWD/deploy/nilx-public-edge/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           bash -x scripts/test-aiaiaiai-snapshot-routing.sh
 
+      - name: Validate the Hub capability workflow boundaries
+        run: ruby scripts/test-grant-hub-capability.rb
+
       - name: Validate Web candidate workflow boundaries
         run: ruby scripts/test-nilx-web-candidate-workflow.rb
 
