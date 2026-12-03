@@ -156,28 +156,53 @@ class OperatorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 execute.report_identity()
 
-    def test_export_sends_only_addresses_and_returns_only_the_count(self):
-        chat = {"id": 123, "type": "private"}
-        bot = {"State": {"Running": True}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=1:dummy"]}}
-        me = {"is_bot": True, "username": "nilxone_bot"}
-        payload = {"bonds": [{"pub_dress": "0x1небо", "global_role": "operator-only"}]}
-        message = {"chat": chat, "message_id": 1, "document": {"file_id": "fixture"}}
+    def test_admin_lookup_has_no_network_or_write_access(self):
+        command = execute.docker_command(
+            self.container(), "/tmp/operator", ["list", "telegram-admin-recipients", "123"],
+        )
+        self.assertIn("type=volume,source=nilxone-identity-data,target=/data,readonly", command)
+        self.assertEqual(command[command.index("--network") + 1], "none")
 
+    def test_preview_counts_private_admin_chats_without_sending(self):
+        payload = {"bonds": [{"pub_dress": "0x1небо"}]}
+        with mock.patch.object(execute, "is_private_chat", side_effect=[True, False, True]), \
+             mock.patch.object(execute, "send_report") as send:
+            receipt = execute.deliver_report(payload, lambda: [42, 43, 44], "token", False)
+        send.assert_not_called()
+        self.assertEqual(receipt, {"row_count": 1, "eligible": 3, "ready": 2,
+                                   "sent": 0, "skipped": 1, "unconfirmed": 0})
+
+    def test_send_rechecks_roles_and_reports_uncertain_delivery_without_retrying(self):
+        payload = {"bonds": [{"pub_dress": "0x1небо"}]}
+        admins = mock.Mock(side_effect=[[42, 43, 44], [42, 44], [42, 44], [42, 44]])
+        with mock.patch.object(execute, "is_private_chat", return_value=True), \
+             mock.patch.object(execute, "send_report", side_effect=[None, execute.OperatorError("unknown")]) as send:
+            receipt = execute.deliver_report(payload, admins, "token", True)
+        self.assertEqual(send.call_args_list, [mock.call("token", 42, ["0x1небо"]),
+                                                mock.call("token", 44, ["0x1небо"])])
+        self.assertEqual(receipt, {"row_count": 1, "eligible": 3, "ready": 2,
+                                   "sent": 1, "skipped": 1, "unconfirmed": 1})
+
+    def test_telegram_delivery_is_private_and_sends_only_the_address_file(self):
+        bot = {"State": {"Running": True}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=123:dummy"]}}
+        me = {"is_bot": True, "username": "nilxone_bot", "id": 123}
+        chat = {"id": 42, "type": "private"}
+        message = {"chat": chat, "message_id": 1, "document": {"file_id": "fixture"}}
+        payload = {"bonds": [{"pub_dress": "0x1небо", "global_role": "operator-only"}]}
         with mock.patch.object(execute, "inspect_container", return_value=bot), \
              mock.patch.object(execute, "telegram", side_effect=[me, chat, message]) as api:
-            self.assertEqual(execute.deliver_report(payload, 123), {"row_count": 1})
+            token, bot_id = execute.report_bot()
+            self.assertEqual(bot_id, 123)
+            receipt = execute.deliver_report(payload, lambda: [42], token, True)
+        self.assertEqual(receipt["sent"], 1)
         self.assertEqual([call.args[1] for call in api.call_args_list], ["getMe", "getChat", "sendDocument"])
         document = api.call_args.args[2].decode()
         self.assertIn("0x1небо\n", document)
         self.assertIn('name="protect_content"\r\n\r\ntrue', document)
         self.assertNotIn("operator-only", document)
-
-        for rejected in [{"id": 123, "type": "group"}, {"id": 456, "type": "private"}]:
-            with mock.patch.object(execute, "inspect_container", return_value=bot), \
-                 mock.patch.object(execute, "telegram", side_effect=[me, rejected]) as api:
-                with self.assertRaisesRegex(ValueError, "pinned private"):
-                    execute.deliver_report(payload, 123)
-            self.assertEqual(api.call_count, 2)
+        for rejected in [{"id": 42, "type": "group"}, {"id": 456, "type": "private"}]:
+            with mock.patch.object(execute, "telegram", return_value=rejected):
+                self.assertFalse(execute.is_private_chat("token", 42))
 
 
 if __name__ == "__main__":

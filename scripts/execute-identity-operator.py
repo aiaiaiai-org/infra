@@ -34,7 +34,10 @@ def docker_command(container, binary, args, volume="nilxone-identity-data"):
     mounts = [m for m in container["Mounts"] if m["Destination"] == "/data"]
     require(len(mounts) == 1 and mounts[0].get("Type") == "volume"
             and mounts[0].get("Name") == volume, "unexpected production volume")
-    read_only = args in [["list", "bonds"], ["list", "business-bonds"]]
+    read_only = args in [["list", "bonds"], ["list", "business-bonds"]] or (
+        len(args) == 3 and args[:2] == ["list", "telegram-admin-recipients"]
+        and re.fullmatch(r"[1-9][0-9]{0,15}", args[2]) is not None
+    )
     require(read_only or (len(args) == 3 and args[0] == "create-business")
             or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}),
             "unsupported operator operation")
@@ -98,12 +101,7 @@ def telegram(token, method, body, content_type="application/x-www-form-urlencode
         connection.close()
 
 
-def deliver_report(result, chat_id):
-    bonds = result["bonds"]
-    addresses = [bond["pub_dress"] for bond in bonds]
-    require(all(isinstance(address, str) and address and address.splitlines() == [address]
-                for address in addresses), "invalid pub_dress row")
-
+def report_bot():
     bot = inspect_container("nilx-one-bot")
     require(bot["State"]["Running"], "0x1 Bot runtime is not running")
     tokens = [entry.partition("=")[2] for entry in bot["Config"]["Env"]
@@ -114,9 +112,18 @@ def deliver_report(result, chat_id):
     me = telegram(token, "getMe", b"")
     require(me.get("is_bot") is True and me.get("username", "").lower() == "nilxone_bot",
             "unexpected Telegram bot")
-    chat = telegram(token, "getChat", urlencode({"chat_id": chat_id}).encode())
-    require(chat.get("id") == chat_id and chat.get("type") == "private", "expected the pinned private Telegram chat")
+    bot_id = me.get("id")
+    require(type(bot_id) is int and 0 < bot_id < 10**16 and str(bot_id) == token.split(":", 1)[0],
+            "unexpected Telegram bot ID")
+    return token, bot_id
 
+
+def is_private_chat(token, chat_id):
+    chat = telegram(token, "getChat", urlencode({"chat_id": chat_id}).encode())
+    return chat.get("id") == chat_id and chat.get("type") == "private"
+
+
+def send_report(token, chat_id, addresses):
     boundary = uuid4().hex
     fields = {"chat_id": str(chat_id), "protect_content": "true",
               "caption": f"0x1 · Registered Bonds: {len(addresses)}"}
@@ -132,7 +139,34 @@ def deliver_report(result, chat_id):
     require(message.get("chat", {}).get("id") == chat_id and message["chat"].get("type") == "private"
             and isinstance(message.get("message_id"), int) and message.get("document"),
             "Telegram did not confirm private delivery")
-    return {"row_count": len(addresses)}
+
+
+def deliver_report(result, admin_chat_ids, token, send):
+    addresses = [bond["pub_dress"] for bond in result["bonds"]]
+    require(all(isinstance(address, str) and address and address.splitlines() == [address]
+                for address in addresses), "invalid pub_dress row")
+    recipients = admin_chat_ids()
+    receipt = {"row_count": len(addresses), "eligible": len(recipients),
+               "ready": 0, "sent": 0, "skipped": 0, "unconfirmed": 0}
+    for chat_id in recipients:
+        try:
+            private = is_private_chat(token, chat_id)
+        except OperatorError:
+            private = False
+        if not private or (send and chat_id not in admin_chat_ids()):
+            receipt["skipped"] += 1
+            continue
+        receipt["ready"] += 1
+        if send:
+            try:
+                send_report(token, chat_id, addresses)
+            except OperatorError:
+                # Telegram may have accepted the document before an error.
+                # Never auto-retry an uncertain delivery.
+                receipt["unconfirmed"] += 1
+            else:
+                receipt["sent"] += 1
+    return receipt
 
 
 def main():
@@ -148,12 +182,24 @@ def main():
     require(isinstance(args, list) and all(isinstance(v, str) and 0 < len(v) <= 256 for v in args), "invalid arguments")
     if report:
         require(args == ["list", "bonds"], "export accepts only the human Bond listing")
-        require(len(report) == 1 and re.fullmatch(r"[1-9][0-9]{0,15}", report[0]), "invalid recipient configuration")
+        require(report in [["preview"], ["send"]], "invalid export mode")
         require(os.uname().nodename == "edge-dev-1", "unexpected report host")
         container, volume = report_identity()
-        command = docker_command(container, str(binary), args, volume)
-        result = json.loads(subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL))
-        print(json.dumps(deliver_report(result, int(report[0]))))
+        token, bot_id = report_bot()
+
+        def run_read_only(command_args):
+            command = docker_command(container, str(binary), command_args, volume)
+            return json.loads(subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL))
+
+        def admin_chat_ids():
+            recipients = run_read_only(["list", "telegram-admin-recipients", str(bot_id)])["chat_ids"]
+            require(isinstance(recipients, list)
+                    and all(type(chat_id) is int and 0 < chat_id < 10**16 for chat_id in recipients),
+                    "invalid administrator recipient projection")
+            return sorted(set(recipients))
+
+        result = run_read_only(args)
+        print(json.dumps(deliver_report(result, admin_chat_ids, token, report == ["send"])))
         return
     container = inspect_container("nilxone-identity")
     command = docker_command(container, str(binary), args)
@@ -173,4 +219,4 @@ if __name__ == "__main__":
             raise
         if isinstance(error, OperatorError):
             print(str(error), file=sys.stderr)
-        sys.exit("Private export could not be confirmed. Check the owner chat before requesting another export.")
+        sys.exit("Private export could not be confirmed. Check with the verified administrators before requesting another export.")

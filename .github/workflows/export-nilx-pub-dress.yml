@@ -1,6 +1,6 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-name: Export 0x1 pub_dress to the owner
+name: Export 0x1 pub_dress to 0x1 administrators
 run-name: Export registered 0x1 Bonds from Core request ${{ inputs.request_run_id }}
 
 on:
@@ -10,6 +10,12 @@ on:
         description: Successful Core List registered Bonds run ID (human Bonds)
         required: true
         type: string
+      mode:
+        description: Preview verifies private chats without sending; send delivers the file
+        type: choice
+        options: [preview, send]
+        default: preview
+        required: true
 
 permissions:
   contents: read
@@ -46,6 +52,9 @@ jobs:
           python3 scripts/identity-operator-request.py "$REQUEST_RUN_ID"
           jq -e '.args == ["list", "bonds"]' operator-bundle/request.json >/dev/null
 
+          operator-bundle/nilxone-identity-operator --validate list telegram-admin-recipients 1 |
+            jq -e '. == {"schema": 1, "args": ["list", "telegram-admin-recipients", "1"]}' >/dev/null
+
       - name: Deliver directly from edge-dev-1 and publish the count
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -53,7 +62,7 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
           SSH_PORT: ${{ vars.SSH_PORT || '22' }}
-          RECIPIENT: ${{ secrets.NILX_OPERATOR_TELEGRAM_CHAT_ID }}
+          DELIVERY_MODE: ${{ inputs.mode }}
         run: |
           set -Eeuo pipefail
           test "$SSH_HOST" = 158.220.74.54
@@ -61,10 +70,7 @@ jobs:
           test -n "$SSH_PRIVATE_KEY"
           [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535 ))
           [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
-          [[ "$RECIPIENT" =~ ^[1-9][0-9]{0,15}$ ]] || {
-            echo '::error::Configure the verified private Telegram chat ID for 0x0sky.'
-            exit 1
-          }
+          [[ "$DELIVERY_MODE" == preview || "$DELIVERY_MODE" == send ]]
 
           umask 077
           dir="$(mktemp -d "$RUNNER_TEMP/nilx-pub-dress.XXXXXXXX")"
@@ -90,6 +96,14 @@ jobs:
           encoded="$(base64 -w0 operator-bundle/request.json)"
           digest="$(jq -er '.tool_sha256 | select(test("^[0-9a-f]{64}$"))' operator-provenance.json)"
           receipt="$(ssh "${opts[@]}" -p "$SSH_PORT" "$target" \
-            "python3 - '$remote' '$encoded' '$digest' '$RECIPIENT'" < scripts/execute-identity-operator.py)"
-          count="$(jq -er 'select(keys == ["row_count"]) | .row_count | select(type == "number" and . >= 0 and floor == .)' <<< "$receipt")"
-          printf '## Registered 0x1 Bonds\n\nTotal: %s\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+            "python3 - '$remote' '$encoded' '$digest' '$DELIVERY_MODE'" < scripts/execute-identity-operator.py)"
+          jq -e 'keys == ["eligible", "ready", "row_count", "sent", "skipped", "unconfirmed"]
+            and all(.[]; type == "number" and . >= 0 and floor == .)' <<< "$receipt" >/dev/null
+          {
+            printf '## Registered 0x1 Bonds (%s)\n\n' "$DELIVERY_MODE"
+            jq -r '"Bonds: \(.row_count) · Eligible chats: \(.eligible) · Ready: \(.ready) · Sent: \(.sent) · Skipped: \(.skipped) · Unconfirmed: \(.unconfirmed)"' <<< "$receipt"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$DELIVERY_MODE" == send ]] && ! jq -e '.sent > 0 and .unconfirmed == 0 and .skipped == 0' <<< "$receipt" >/dev/null; then
+            echo '::error::No confirmed deliveries or only partial delivery. Check the summary before dispatching again.'
+            exit 1
+          fi
