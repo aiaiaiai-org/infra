@@ -21,6 +21,10 @@ spec:
       - PRISM_SIGNAL_ALERT_CHANNEL=alerts
       - PRISM_BOT_ORIGIN=https://api.aiaiaiai.org
       - PRISM_BOT_PATH_PREFIX=/hua-bot
+      # Where the Prism state service listens. The socket lives in the volume below, shared with prism-state
+      # alone, so reaching it needs no credential. Without a running state service the hub's records routes
+      # answer 503 and everything else works.
+      - PRISM_STATE_SOCKET=/run/prism-state/state.sock
     secrets:
       - PGPASSWORD=PRISM_POSTGRES_PASSWORD
       - SECRET_KEY_BASE=PRISM_HUB_SECRET_KEY_BASE
@@ -28,6 +32,8 @@ spec:
     labels:
       - org.aiaiaiai.product=prism
       - org.aiaiaiai.service=prism-hub
+    volumes:
+      - prism-state-socket:/run/prism-state
   public:
     host: api.aiaiaiai.org
     pathPrefix: /prism-hub/
