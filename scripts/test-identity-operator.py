@@ -151,31 +151,56 @@ class OperatorTests(unittest.TestCase):
     def test_export_is_sent_only_to_the_configured_private_chat(self):
         container = self.container()
         container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
-        container["Config"]["Env"].append("TELEGRAM_BOT_TOKEN=123:fake")
+        # The Identity runtime is token-free: the credential is the bot's.
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", json.dumps(container["Config"]["Env"]))
+        bot = json.dumps([{"State": {"Running": True}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=123:fake"]}}])
         args = (container, "/tmp/operator", ["list", "bonds"], "42", {"bonds": [{"pub_dress": "0x1alice"}]})
-        with mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
-            returncode=0, stdout='{"verified":false}',
-        )), mock.patch.object(execute, "urlopen") as open_url:
+        me = {"ok": True, "result": {"id": 123, "is_bot": True, "username": "nilxone_bot"}}
+        with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
+             mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
+                 returncode=0, stdout='{"verified":false}',
+             )), mock.patch.object(execute, "urlopen") as open_url:
             with self.assertRaises(ValueError):
                 execute.send_owner_export(*args)
             open_url.assert_not_called()
-        with mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
-            returncode=0, stdout='{"verified":true}',
-        )) as verify, mock.patch.object(execute, "urlopen") as open_url, \
+        with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
+             mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
+                 returncode=0, stdout='{"verified":true}',
+             )) as verify, mock.patch.object(execute, "urlopen") as open_url, \
              mock.patch.object(execute.json, "load", side_effect=[
+                 me,
                  {"ok": True, "result": {"id": 42, "type": "private"}},
                  {"ok": True, "result": {"chat": {"id": 42}, "document": {}}},
+                 me,
                  {"ok": True, "result": {"id": 42, "type": "supergroup"}},
              ]):
             execute.send_owner_export(*args)
             self.assertEqual(verify.call_args.args[0][-4:], ["verify-telegram-recipient", "0x0sky", "123", "42"])
-            self.assertEqual(open_url.call_count, 2)
+            self.assertEqual(open_url.call_count, 3)
             delivery = open_url.call_args.args[0]
             self.assertTrue(delivery.full_url.endswith("/sendDocument"))
             self.assertIn(b"0x1alice", delivery.data)
             with self.assertRaises(ValueError):
                 execute.send_owner_export(*args)
-            self.assertEqual(open_url.call_count, 3)
+            self.assertEqual(open_url.call_count, 5)
+        # Another bot's token, or no running bot, sends nothing.
+        for wrong in (
+            {"ok": True, "result": {"id": 123, "is_bot": True, "username": "someother_bot"}},
+        ):
+            with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
+                 mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
+                     returncode=0, stdout='{"verified":true}',
+                 )), mock.patch.object(execute, "urlopen") as open_url, \
+                 mock.patch.object(execute.json, "load", side_effect=[wrong]):
+                with self.assertRaises(ValueError):
+                    execute.send_owner_export(*args)
+                self.assertEqual(open_url.call_count, 1)
+        stopped = json.dumps([{"State": {"Running": False}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=123:fake"]}}])
+        with mock.patch.object(execute.subprocess, "check_output", return_value=stopped), \
+             mock.patch.object(execute, "urlopen") as open_url:
+            with self.assertRaises(ValueError):
+                execute.send_owner_export(*args)
+            open_url.assert_not_called()
 
     def test_public_receipt_never_exports_registered_users(self):
         result = {"bonds": [{"pub_dress": "0x1private-directory-entry", "global_role": "admin"}]}

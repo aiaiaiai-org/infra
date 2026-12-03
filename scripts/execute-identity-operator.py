@@ -72,11 +72,23 @@ def pub_dress_only(result):
     return {"bonds": [{"pub_dress": row["pub_dress"]} for row in result["bonds"]]}
 
 
+def bot_token():
+    # The product bot holds the Telegram credential. The Identity runtime is
+    # token-free (nilx-one/web#692), so its environment never carries it.
+    bot = json.loads(subprocess.check_output(
+        ["docker", "container", "inspect", "nilx-one-bot"], text=True, stderr=subprocess.DEVNULL,
+    ))[0]
+    require(bot["State"]["Running"], "0x1 Bot runtime is not running")
+    tokens = [entry.partition("=")[2] for entry in bot["Config"]["Env"]
+              if entry.startswith("TELEGRAM_BOT_TOKEN=")]
+    require(len(tokens) == 1 and re.fullmatch(r"[1-9][0-9]{0,15}:[A-Za-z0-9_-]+", tokens[0]),
+            "0x1 Bot credential is unavailable")
+    return tokens[0]
+
+
 def send_owner_export(container, binary, args, chat_id, export):
     require(re.fullmatch(r"[1-9][0-9]{0,15}", chat_id), "invalid owner chat")
-    env = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
-    token = env.get("TELEGRAM_BOT_TOKEN", "")
-    require(re.fullmatch(r"[1-9][0-9]{0,15}:[A-Za-z0-9_-]+", token), "missing bot token")
+    token = bot_token()
     bot_id = token.split(":", 1)[0]
     verification = docker_command(container, binary, args, "edge-dev-1", recipient=(bot_id, chat_id))
     verified = subprocess.run(verification, capture_output=True, text=True, check=False)
@@ -93,6 +105,9 @@ def send_owner_export(container, binary, args, chat_id, export):
         require(body.get("ok") is True, "Telegram rejected the request")
         return body["result"]
 
+    me = telegram("getMe", b"{}", "application/json")
+    require(me.get("is_bot") is True and me.get("id") == int(bot_id)
+            and me.get("username", "").lower() == "nilxone_bot", "unexpected Telegram bot")
     chat = telegram("getChat", json.dumps({"chat_id": int(chat_id)}).encode(), "application/json")
     require(chat.get("id") == int(chat_id) and chat.get("type") == "private",
             "configured Telegram recipient is not a private chat")
