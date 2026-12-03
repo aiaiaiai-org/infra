@@ -114,6 +114,8 @@ jobs:
 
       - name: Test Identity operator provenance and production boundary
         run: python3 scripts/test-identity-operator.py
+      - name: Check local Bot export handoff
+        run: python3 scripts/test-export-nilx-admin-report.py
 
       - name: Validate delivery workflow wiring
         run: ruby scripts/validate-delivery-workflows.rb

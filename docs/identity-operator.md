@@ -61,9 +61,23 @@ listing after merge. CI fixtures do not claim those live results. Neither
 installing these workflows nor a listing assigns `0x0sky` ownership of any
 business. Creating those memberships requires their own explicit requests.
 
-The `edge-dev-1` Telegram player-directory export is not part of Infra.
-Do not mount the Identity store in the Bot or pass Telegram credentials to
-Infra. A separate Bot delivery path must use a restricted data source owned
-by the runtime that already authorizes 0x1 product roles.
+## Manual 0x1 Telegram admin export (edge-dev-1)
+
+The deployment host must already run the Bot release that supports
+`0x1-admin-export-v1`. Core needs no changes. Run Core's existing
+**List registered Bonds** for human Bonds and supply its successful,
+attested run ID in Infra's **Export 0x1 pub_dress to 0x1 administrators**.
+Only the owner can dispatch it on Infra master. **preview** is the default
+and does not send anything; **send** is a separate manual dispatch.
+
+Infra runs the attested Core listing and an isolated read-only admin
+recipient projection on edge-dev-1. The current role, bound product session
+and verified Telegram provider must agree. The Bot container receives the
+minimal report on local stdin, checks its own identity and private chats,
+and sends a protected text file. Infra does not read the Bot token or call
+Telegram; no report, addresses or chat IDs reach the GitHub runner.
+The runner gets only aggregate counts. A send attempt reserves a Core run
+ID on the host; do not blindly resend on a partial or unknown outcome.
+The existing edge-prod-1 operator is a separate workflow with unchanged scope.
 
 <!-- © 2026 aiaiaiai · aiaiaiai.org -->
