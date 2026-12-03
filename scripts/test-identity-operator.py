@@ -142,5 +142,43 @@ class OperatorTests(unittest.TestCase):
         self.assertNotIn("global_role", json.dumps(receipt))
 
 
+    def test_export_uses_the_live_edge_identity_volume_and_read_only_operator(self):
+        identity = self.container()
+        identity["Config"]["Image"] = "ghcr.io/nilx-one/0x1-identity:" + "a" * 40
+        identity["NetworkSettings"] = {"Networks": {"nilx-candidate": {"Aliases": ["nilxone-identity"]}}}
+        identity["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
+        with mock.patch.object(execute.subprocess, "check_output", return_value="nilxone-identity"), \
+             mock.patch.object(execute, "inspect_container", return_value=identity):
+            selected, volume = execute.report_identity()
+        command = execute.docker_command(selected, "/tmp/operator", ["list", "bonds"], volume)
+        self.assertIn("type=volume,source=nilxone-identity-fresh-data,target=/data,readonly", command)
+        with mock.patch.object(execute.subprocess, "check_output", return_value="nilxone-identity\nnilxone-identity-fresh"):
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                execute.report_identity()
+
+    def test_export_sends_only_addresses_and_returns_only_the_count(self):
+        chat = {"id": 123, "type": "private"}
+        bot = {"State": {"Running": True}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=1:dummy"]}}
+        me = {"is_bot": True, "username": "nilxone_bot"}
+        payload = {"bonds": [{"pub_dress": "0x1небо", "global_role": "operator-only"}]}
+        message = {"chat": chat, "message_id": 1, "document": {"file_id": "fixture"}}
+
+        with mock.patch.object(execute, "inspect_container", return_value=bot), \
+             mock.patch.object(execute, "telegram", side_effect=[me, chat, message]) as api:
+            self.assertEqual(execute.deliver_report(payload, 123), {"row_count": 1})
+        self.assertEqual([call.args[1] for call in api.call_args_list], ["getMe", "getChat", "sendDocument"])
+        document = api.call_args.args[2].decode()
+        self.assertIn("0x1небо\n", document)
+        self.assertIn('name="protect_content"\r\n\r\ntrue', document)
+        self.assertNotIn("operator-only", document)
+
+        for rejected in [{"id": 123, "type": "group"}, {"id": 456, "type": "private"}]:
+            with mock.patch.object(execute, "inspect_container", return_value=bot), \
+                 mock.patch.object(execute, "telegram", side_effect=[me, rejected]) as api:
+                with self.assertRaisesRegex(ValueError, "pinned private"):
+                    execute.deliver_report(payload, 123)
+            self.assertEqual(api.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

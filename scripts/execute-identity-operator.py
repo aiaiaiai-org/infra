@@ -1,23 +1,30 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-"""Runs on edge-prod-1; no deployment, migrations, shell evaluation or network."""
+"""Execute an attested Identity operator request on the target host."""
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import urlencode
+from uuid import uuid4
+
+
+class OperatorError(ValueError):
+    pass
 
 
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise OperatorError(message)
 
 
-def docker_command(container, binary, args):
+def docker_command(container, binary, args, volume="nilxone-identity-data"):
     require(container["State"]["Running"], "identity is not running")
     require(container["State"].get("Health", {}).get("Status") == "healthy", "identity is not healthy")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", container["Image"]), "invalid live image id")
@@ -26,12 +33,12 @@ def docker_command(container, binary, args):
     require(env.get("DATABASE_URL") == "sqlite:///data/identity.db", "unexpected production database")
     mounts = [m for m in container["Mounts"] if m["Destination"] == "/data"]
     require(len(mounts) == 1 and mounts[0].get("Type") == "volume"
-            and mounts[0].get("Name") == "nilxone-identity-data", "unexpected production volume")
+            and mounts[0].get("Name") == volume, "unexpected production volume")
     read_only = args in [["list", "bonds"], ["list", "business-bonds"]]
     require(read_only or (len(args) == 3 and args[0] == "create-business")
             or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}),
             "unsupported operator operation")
-    mount = "type=volume,source=nilxone-identity-data,target=/data"
+    mount = f"type=volume,source={volume},target=/data"
     if read_only:
         mount += ",readonly"
     return ["docker", "run", "--rm", "--pull", "never", "--network", "none",
@@ -52,8 +59,84 @@ def public_receipt(container, result, result_path):
             "status": result.get("status", "listed")}
 
 
+def inspect_container(name):
+    return json.loads(subprocess.check_output(
+        ["docker", "container", "inspect", name], text=True, stderr=subprocess.DEVNULL,
+    ))[0]
+
+
+def report_identity():
+    candidates = subprocess.check_output(
+        ["docker", "ps", "--format", "{{.Names}}"], text=True, stderr=subprocess.DEVNULL,
+    ).splitlines()
+    identities = {"nilxone-identity", "nilxone-identity-fresh"}.intersection(candidates)
+    require(len(identities) == 1, "expected exactly one running Identity container")
+    identity = inspect_container(identities.pop())
+    network = identity["NetworkSettings"]["Networks"].get("nilx-candidate", {})
+    require("nilxone-identity" in (network.get("Aliases") or []), "Identity lacks the Web upstream alias")
+    require(re.fullmatch(r"ghcr\.io/nilx-one/0x1-identity(?::[0-9a-f]{40}|@sha256:[0-9a-f]{64})",
+                         identity["Config"]["Image"]), "unexpected Identity image source")
+    volumes = [m["Name"] for m in identity["Mounts"] if m["Destination"] == "/data"
+               and m["Type"] == "volume"]
+    require(len(volumes) == 1 and volumes[0] in {"nilxone-identity-data", "nilxone-identity-fresh-data"},
+            "unexpected live Identity data volume")
+    return identity, volumes[0]
+
+
+def telegram(token, method, body, content_type="application/x-www-form-urlencoded"):
+    connection = http.client.HTTPSConnection("api.telegram.org", timeout=30)
+    try:
+        connection.request("POST", f"/bot{token}/{method}", body, {"Content-Type": content_type})
+        response = connection.getresponse()
+        require(response.status == 200, f"Telegram {method} failed (HTTP {response.status})")
+        data = json.load(response)
+        require(data.get("ok") is True and isinstance(data.get("result"), dict), f"Telegram {method} failed")
+        return data["result"]
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        raise OperatorError(f"Telegram {method} could not be confirmed") from error
+    finally:
+        connection.close()
+
+
+def deliver_report(result, chat_id):
+    bonds = result["bonds"]
+    addresses = [bond["pub_dress"] for bond in bonds]
+    require(all(isinstance(address, str) and address and address.splitlines() == [address]
+                for address in addresses), "invalid pub_dress row")
+
+    bot = inspect_container("nilx-one-bot")
+    require(bot["State"]["Running"], "0x1 Bot runtime is not running")
+    tokens = [entry.partition("=")[2] for entry in bot["Config"]["Env"]
+              if entry.startswith("TELEGRAM_BOT_TOKEN=")]
+    require(len(tokens) == 1 and re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", tokens[0]),
+            "0x1 Bot credential is unavailable")
+    token = tokens[0]
+    me = telegram(token, "getMe", b"")
+    require(me.get("is_bot") is True and me.get("username", "").lower() == "nilxone_bot",
+            "unexpected Telegram bot")
+    chat = telegram(token, "getChat", urlencode({"chat_id": chat_id}).encode())
+    require(chat.get("id") == chat_id and chat.get("type") == "private", "expected the pinned private Telegram chat")
+
+    boundary = uuid4().hex
+    fields = {"chat_id": str(chat_id), "protect_content": "true",
+              "caption": f"0x1 · Registered Bonds: {len(addresses)}"}
+    parts = [
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        for name, value in fields.items()
+    ]
+    parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="document"; '
+                  'filename="0x1-pub-dress.txt"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n').encode())
+    parts.append(("\n".join(addresses) + "\n").encode())
+    parts.append(f"\r\n--{boundary}--\r\n".encode())
+    message = telegram(token, "sendDocument", b"".join(parts), f"multipart/form-data; boundary={boundary}")
+    require(message.get("chat", {}).get("id") == chat_id and message["chat"].get("type") == "private"
+            and isinstance(message.get("message_id"), int) and message.get("document"),
+            "Telegram did not confirm private delivery")
+    return {"row_count": len(addresses)}
+
+
 def main():
-    directory, encoded, digest = sys.argv[1:]
+    directory, encoded, digest, *report = sys.argv[1:]
     require(re.fullmatch(r"/tmp/nilxone-operator\.[A-Za-z0-9]{10}", directory), "invalid temporary directory")
     binary = Path(directory) / "nilxone-identity-operator"
     require(binary.is_file() and not binary.is_symlink(), "missing operator binary")
@@ -63,7 +146,16 @@ def main():
     require(set(request) == {"schema", "args"} and request["schema"] == 1, "unknown request schema")
     args = request["args"]
     require(isinstance(args, list) and all(isinstance(v, str) and 0 < len(v) <= 256 for v in args), "invalid arguments")
-    container = json.loads(subprocess.check_output(["docker", "inspect", "nilxone-identity"], text=True))[0]
+    if report:
+        require(args == ["list", "bonds"], "export accepts only the human Bond listing")
+        require(len(report) == 1 and re.fullmatch(r"[1-9][0-9]{0,15}", report[0]), "invalid recipient configuration")
+        require(os.uname().nodename == "edge-dev-1", "unexpected report host")
+        container, volume = report_identity()
+        command = docker_command(container, str(binary), args, volume)
+        result = json.loads(subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL))
+        print(json.dumps(deliver_report(result, int(report[0]))))
+        return
+    container = inspect_container("nilxone-identity")
     command = docker_command(container, str(binary), args)
     result = json.loads(subprocess.check_output(command, text=True))
     result_path = Path(directory) / "result.json"
@@ -74,4 +166,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        if len(sys.argv) == 4:
+            raise
+        if isinstance(error, OperatorError):
+            print(str(error), file=sys.stderr)
+        sys.exit("Private export could not be confirmed. Check the owner chat before requesting another export.")

@@ -61,4 +61,22 @@ listing after merge. CI fixtures do not claim those live results. Neither
 installing these workflows nor a listing assigns `0x0sky` ownership of any
 business. Creating those memberships requires their own explicit requests.
 
+## Registered 0x1 Bonds on edge-dev-1
+
+1. In the infra **edge-dev-1** GitHub Environment, set
+   `NILX_OPERATOR_TELEGRAM_CHAT_ID` to the verified positive numeric chat ID of
+   0x0sky's private conversation with `@nilxone_bot`. The owner must have
+   started a conversation with the bot. The export accepts this pinned
+   recipient only and checks that Telegram reports it as a private chat.
+2. On Core master, run **List registered Bonds** and choose human Bonds.
+   Copy the successful run ID.
+3. As 0x0sky, run **Export 0x1 pub_dress to the owner** on infra master with
+   that ID. The count appears in the Actions Summary after Telegram confirms
+   delivery. The bot sends a protected UTF-8 file with one `pub_dress` per
+   line. SQLite is accessed read-only and the list and bot token stay off
+   the GitHub runner.
+
+If delivery is uncertain, check the chat before dispatching another export.
+GitHub reruns of the same dispatch are disabled to avoid accidental resends.
+
 <!-- © 2026 aiaiaiai · aiaiaiai.org -->
