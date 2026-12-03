@@ -2,7 +2,7 @@
 
 Core's operator request workflows own domain validation and build the operator
 binary. Infra's manually started **Identity operator** owns the production
-credentials and chooses `edge-prod-1`. No producer PAT, direct Core SSH access,
+credentials and chooses the target. No producer PAT, direct Core SSH access,
 new public administrative HTTP route, deployment or service restart is needed.
 
 The request travels as an attested OCI image in
@@ -63,21 +63,22 @@ business. Creating those memberships requires their own explicit requests.
 
 ## Registered 0x1 Bonds on edge-dev-1
 
-1. On Core master with Telegram admin recipient lookup available, run **List
-   registered Bonds**, choose human Bonds, and copy the successful run ID.
-2. As 0x0sky, run **Export 0x1 pub_dress to 0x1 administrators** on infra
-   master with that ID. Start with **preview**; it checks recipients without
-   sending. Use **send** explicitly to deliver the protected UTF-8 file.
-3. The server resolves current human 0x1 admins through their bound, unexpired
-   Telegram product session for `@nilxone_bot` and matching provider link.
-   It verifies each private chat with Telegram and checks that it is still
-   eligible immediately before sending. Admins without a verified chat
-   must sign into 0x1 from a private conversation with the bot.
-   There is no environment chat-ID override.
+1. Run **List registered Bonds** on Core master after its Telegram
+   administrator lookup is available. Choose human Bonds and copy the run ID.
+2. As 0x0sky, start **Identity operator** on infra master with that run ID,
+   target `edge-dev-1`, and `preview` (the default). Preview verifies eligible
+   private chats without sending. Choose `send` explicitly to deliver the
+   protected UTF-8 file, with one `pub_dress` per line.
+3. The server discovers current human 0x1 `Admin` Bonds through their bound,
+   unexpired 0x1 session for `@nilxone_bot` and matching Telegram provider.
+   Each recipient must have a confirmed private chat. Its eligibility is
+   checked again immediately before sending. No chat ID secret is needed.
 
-The GitHub summary contains only aggregate counts. No `pub_dress`, Telegram
-chat ID or bot token reaches GitHub. The SQLite volume is read-only. If
-delivery is partial or unconfirmed, do not blindly resend: a new dispatch
-would also reach previously successful recipients. Reruns are disabled.
+The GitHub summary contains counts only; the list and chat IDs do not
+leave the server except for delivery through Telegram. Admins without a
+verified chat must sign into 0x1 in private with the bot. No export file
+is persisted on the server or uploaded as a workflow artifact. Never
+blindly retry a partial or unconfirmed delivery: a new dispatch includes
+previously reached recipients. Reruns of this export are blocked.
 
 <!-- © 2026 aiaiaiai · aiaiaiai.org -->

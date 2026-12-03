@@ -73,6 +73,20 @@ await_healthy() {
   return 1
 }
 
+probe_map() {
+  local name=$1 response
+  # BusyBox wget can exit nonzero for a 206 without download-resume mode.
+  # The response status proves that Caddy handled the byte range.
+  response=$(docker exec "$name" wget -S --spider -T 5 \
+    --header 'Range: bytes=0-7' \
+    http://127.0.0.1:1927/map/0.1.0/basemap.pmtiles 2>&1) || true
+  if ! grep -Eq '^[[:space:]]*HTTP/[0-9.]+ 206([[:space:]]|$)' <<< "$response"; then
+    echo "Basemap range request in $name failed: expected HTTP 206." >&2
+    printf '%s\n' "$response" >&2
+    return 1
+  fi
+}
+
 # The client routes, and the identity routes the new image proxies: a product
 # route must answer JSON from the identity service, never the SPA's HTML.
 probe_inside() {
@@ -82,6 +96,7 @@ probe_inside() {
   done
   docker exec "$name" wget -q -O - "http://127.0.0.1:1927/api/v1/auth/aiaiaiai/config" |
     grep -q '"enabled"'
+  probe_map "$name"
 }
 
 # Proves `image` on a side container with no public listener, then removes it.
@@ -109,6 +124,7 @@ if [[ "$mode" == activate ]]; then
   test "$(docker inspect -f '{{.State.Running}}' "$live")" = true
   if [[ "$(docker inspect -f '{{.Config.Image}}' "$live")" == "$image" ]]; then
     healthy_https
+    probe_map "$live"
     echo 'This image is already the live candidate.'
     exit 0
   fi

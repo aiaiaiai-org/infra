@@ -1,6 +1,6 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-"""Execute an attested Identity operator request on the target host."""
+"""Runs on the selected Identity host; no deployment, migrations, shell evaluation or database writes for listings."""
 
 import base64
 import hashlib
@@ -24,7 +24,20 @@ def require(condition, message):
         raise OperatorError(message)
 
 
-def docker_command(container, binary, args, volume="nilxone-identity-data"):
+TARGETS = {
+    "edge-prod-1": ("nilxone-identity", "nilxone-identity-data"),
+    "edge-dev-1": ("nilxone-identity-fresh", "nilxone-identity-fresh-data"),
+}
+
+
+def docker_command(container, binary, args, target="edge-prod-1"):
+    _, volume = TARGETS[target]
+    admin_lookup = (target == "edge-dev-1" and len(args) == 3
+                    and args[:2] == ["list", "telegram-admin-recipients"]
+                    and re.fullmatch(r"[1-9][0-9]{0,15}", args[2]) is not None)
+    if target == "edge-dev-1":
+        require(args == ["list", "bonds"] or admin_lookup,
+                "edge-dev-1 only supports human Bond and verified admin listings")
     require(container["State"]["Running"], "identity is not running")
     require(container["State"].get("Health", {}).get("Status") == "healthy", "identity is not healthy")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", container["Image"]), "invalid live image id")
@@ -34,10 +47,7 @@ def docker_command(container, binary, args, volume="nilxone-identity-data"):
     mounts = [m for m in container["Mounts"] if m["Destination"] == "/data"]
     require(len(mounts) == 1 and mounts[0].get("Type") == "volume"
             and mounts[0].get("Name") == volume, "unexpected production volume")
-    read_only = args in [["list", "bonds"], ["list", "business-bonds"]] or (
-        len(args) == 3 and args[:2] == ["list", "telegram-admin-recipients"]
-        and re.fullmatch(r"[1-9][0-9]{0,15}", args[2]) is not None
-    )
+    read_only = admin_lookup or args in [["list", "bonds"], ["list", "business-bonds"]]
     require(read_only or (len(args) == 3 and args[0] == "create-business")
             or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}),
             "unsupported operator operation")
@@ -51,39 +61,16 @@ def docker_command(container, binary, args, volume="nilxone-identity-data"):
             "--entrypoint", "/operator", container["Image"], *args]
 
 
-def public_receipt(container, result, result_path):
+def public_receipt(container, result, result_path=None, target="edge-prod-1"):
     # infra is public: a registered-user directory is operator data, not a
     # public workflow log or downloadable GitHub artifact.
     return {"image_id": container["Image"],
             "image": container["Config"]["Image"],
             "contract_label": (container["Config"].get("Labels") or {}).get("one.nilx.identity.contract"),
-            "volume": "nilxone-identity-data", "result_file": str(result_path),
+            "volume": TARGETS[target][1],
+            **({"result_file": str(result_path)} if result_path is not None else {}),
             "row_count": len(result["bonds"]) if "bonds" in result else None,
             "status": result.get("status", "listed")}
-
-
-def inspect_container(name):
-    return json.loads(subprocess.check_output(
-        ["docker", "container", "inspect", name], text=True, stderr=subprocess.DEVNULL,
-    ))[0]
-
-
-def report_identity():
-    candidates = subprocess.check_output(
-        ["docker", "ps", "--format", "{{.Names}}"], text=True, stderr=subprocess.DEVNULL,
-    ).splitlines()
-    identities = {"nilxone-identity", "nilxone-identity-fresh"}.intersection(candidates)
-    require(len(identities) == 1, "expected exactly one running Identity container")
-    identity = inspect_container(identities.pop())
-    network = identity["NetworkSettings"]["Networks"].get("nilx-candidate", {})
-    require("nilxone-identity" in (network.get("Aliases") or []), "Identity lacks the Web upstream alias")
-    require(re.fullmatch(r"ghcr\.io/nilx-one/0x1-identity(?::[0-9a-f]{40}|@sha256:[0-9a-f]{64})",
-                         identity["Config"]["Image"]), "unexpected Identity image source")
-    volumes = [m["Name"] for m in identity["Mounts"] if m["Destination"] == "/data"
-               and m["Type"] == "volume"]
-    require(len(volumes) == 1 and volumes[0] in {"nilxone-identity-data", "nilxone-identity-fresh-data"},
-            "unexpected live Identity data volume")
-    return identity, volumes[0]
 
 
 def telegram(token, method, body, content_type="application/x-www-form-urlencoded"):
@@ -99,6 +86,12 @@ def telegram(token, method, body, content_type="application/x-www-form-urlencode
         raise OperatorError(f"Telegram {method} could not be confirmed") from error
     finally:
         connection.close()
+
+
+def inspect_container(name):
+    return json.loads(subprocess.check_output(
+        ["docker", "container", "inspect", name], text=True, stderr=subprocess.DEVNULL,
+    ))[0]
 
 
 def report_bot():
@@ -153,7 +146,11 @@ def deliver_report(result, admin_chat_ids, token, send):
             private = is_private_chat(token, chat_id)
         except OperatorError:
             private = False
-        if not private or (send and chat_id not in admin_chat_ids()):
+        try:
+            authorized = private and (not send or chat_id in admin_chat_ids())
+        except OperatorError:
+            authorized = False
+        if not authorized:
             receipt["skipped"] += 1
             continue
         receipt["ready"] += 1
@@ -170,7 +167,8 @@ def deliver_report(result, admin_chat_ids, token, send):
 
 
 def main():
-    directory, encoded, digest, *report = sys.argv[1:]
+    directory, encoded, digest, target, mode = sys.argv[1:]
+    require(target in TARGETS, "unknown operator target")
     require(re.fullmatch(r"/tmp/nilxone-operator\.[A-Za-z0-9]{10}", directory), "invalid temporary directory")
     binary = Path(directory) / "nilxone-identity-operator"
     require(binary.is_file() and not binary.is_symlink(), "missing operator binary")
@@ -180,43 +178,47 @@ def main():
     require(set(request) == {"schema", "args"} and request["schema"] == 1, "unknown request schema")
     args = request["args"]
     require(isinstance(args, list) and all(isinstance(v, str) and 0 < len(v) <= 256 for v in args), "invalid arguments")
-    if report:
-        require(args == ["list", "bonds"], "export accepts only the human Bond listing")
-        require(report in [["preview"], ["send"]], "invalid export mode")
-        require(os.uname().nodename == "edge-dev-1", "unexpected report host")
-        container, volume = report_identity()
+    if target == "edge-dev-1":
+        require(mode in {"preview", "send"} and args == ["list", "bonds"], "invalid export request")
+        require(os.uname().nodename == target, "unexpected report host")
+    container = inspect_container(TARGETS[target][0])
+    command = docker_command(container, str(binary), args, target)
+    if target == "edge-dev-1":
         token, bot_id = report_bot()
 
-        def run_read_only(command_args):
-            command = docker_command(container, str(binary), command_args, volume)
-            return json.loads(subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL))
-
         def admin_chat_ids():
-            recipients = run_read_only(["list", "telegram-admin-recipients", str(bot_id)])["chat_ids"]
+            query = docker_command(
+                container, str(binary), ["list", "telegram-admin-recipients", str(bot_id)], target,
+            )
+            try:
+                recipients = json.loads(subprocess.check_output(
+                    query, text=True, stderr=subprocess.DEVNULL,
+                ))["chat_ids"]
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+                raise OperatorError("Core could not verify administrator recipients") from error
             require(isinstance(recipients, list)
                     and all(type(chat_id) is int and 0 < chat_id < 10**16 for chat_id in recipients),
                     "invalid administrator recipient projection")
             return sorted(set(recipients))
 
-        result = run_read_only(args)
-        print(json.dumps(deliver_report(result, admin_chat_ids, token, report == ["send"])))
-        return
-    container = inspect_container("nilxone-identity")
-    command = docker_command(container, str(binary), args)
-    result = json.loads(subprocess.check_output(command, text=True))
-    result_path = Path(directory) / "result.json"
-    fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as output:
-        json.dump(result, output, ensure_ascii=False)
-    print(json.dumps(public_receipt(container, result, result_path), ensure_ascii=False))
+        result = json.loads(subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL))
+        receipt = deliver_report(result, admin_chat_ids, token, mode == "send")
+    else:
+        result = json.loads(subprocess.check_output(command, text=True))
+        result_path = Path(directory) / "result.json"
+        fd = os.open(result_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as output:
+            json.dump(result, output, ensure_ascii=False)
+        receipt = public_receipt(container, result, result_path, target)
+    print(json.dumps(receipt, ensure_ascii=False))
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        if len(sys.argv) == 4:
+        if len(sys.argv) < 5 or sys.argv[4] != "edge-dev-1":
             raise
         if isinstance(error, OperatorError):
             print(str(error), file=sys.stderr)
-        sys.exit("Private export could not be confirmed. Check with the verified administrators before requesting another export.")
+        sys.exit("Private export could not be confirmed. Do not blindly resend.")

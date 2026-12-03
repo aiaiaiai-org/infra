@@ -10,6 +10,18 @@ on:
         description: Successful fresh Core operator request run ID (master only)
         required: true
         type: string
+      target:
+        description: Use edge-dev-1 to export registered human Bond addresses
+        type: choice
+        options:
+          - edge-dev-1
+          - edge-prod-1
+        default: edge-dev-1
+      export_mode:
+        description: For edge-dev-1 only; preview without sending, or send to verified 0x1 admins
+        type: choice
+        options: [preview, send]
+        default: preview
 
 permissions:
   contents: read
@@ -23,12 +35,16 @@ concurrency:
 
 jobs:
   execute:
-    if: github.repository == 'aiaiaiai-org/infra' && github.ref == 'refs/heads/master'
+    if: >-
+      github.repository == 'aiaiaiai-org/infra' && github.ref == 'refs/heads/master' &&
+      (inputs.target == 'edge-prod-1' || (github.actor_id == '75973992' && github.run_attempt == '1'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
-      name: edge-prod-1
+      name: ${{ inputs.target }}
     env:
+      IDENTITY_OPERATOR_TARGET: ${{ inputs.target }}
+      IDENTITY_EXPORT_MODE: ${{ inputs.export_mode }}
       SSH_PORT: ${{ vars.SSH_PORT || '22' }}
       OPERATOR_ACTOR_IDS: ${{ vars.IDENTITY_OPERATOR_ACTOR_IDS || '75973992,300452669' }}
     steps:
@@ -41,13 +57,22 @@ jobs:
           REQUEST_RUN_ID: ${{ inputs.request_run_id }}
           CALLER_ACTOR_ID: ${{ github.actor_id }}
         run: |
+          set -Eeuo pipefail
+          [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 || "$IDENTITY_OPERATOR_TARGET" == edge-prod-1 ]]
+          [[ "$IDENTITY_EXPORT_MODE" == preview || "$IDENTITY_EXPORT_MODE" == send ]]
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python3 scripts/identity-operator-request.py "$REQUEST_RUN_ID"
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            jq -e '.args == ["list", "bonds"]' operator-bundle/request.json > /dev/null
+            operator-bundle/nilxone-identity-operator --validate list telegram-admin-recipients 1 |
+              jq -e '. == {"schema": 1, "args": ["list", "telegram-admin-recipients", "1"]}' > /dev/null
+          fi
       - name: Configure existing infra SSH access
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
         run: |
           set -Eeuo pipefail
           test -n "$SSH_HOST" && test -n "$SSH_USER" && test -n "$SSH_PRIVATE_KEY"
@@ -55,7 +80,14 @@ jobs:
           install -m 0700 -d "$HOME/.ssh"
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
           chmod 0600 "$HOME/.ssh/id_ed25519"
-          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+            label="$SSH_HOST"
+            if [[ "$SSH_PORT" != 22 ]]; then label="[$SSH_HOST]:$SSH_PORT"; fi
+            printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          fi
           test -s "$HOME/.ssh/known_hosts"
       - name: Execute against verified production Identity volume
         env:
@@ -63,33 +95,47 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
         run: |
           set -Eeuo pipefail
-          ssh_args=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT")
+          ssh_args=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT")
           remote="$(ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" 'mktemp -d /tmp/nilxone-operator.XXXXXXXXXX')"
           [[ "$remote" =~ ^/tmp/nilxone-operator\.[A-Za-z0-9]{10}$ ]]
           cleanup() { ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" "rm -f '$remote/nilxone-identity-operator'; rmdir '$remote' 2>/dev/null || true" || true; }
           trap cleanup EXIT
           chmod 0555 operator-bundle/nilxone-identity-operator
-          scp -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -P "$SSH_PORT" \
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/id_ed25519" -P "$SSH_PORT" \
             operator-bundle/nilxone-identity-operator "$SSH_USER@$SSH_HOST:$remote/nilxone-identity-operator"
           encoded="$(base64 -w0 operator-bundle/request.json)"
           digest="$(python3 -c 'import json; print(json.load(open("operator-provenance.json"))["tool_sha256"])')"
           ssh "${ssh_args[@]}" "$SSH_USER@$SSH_HOST" \
-            "python3 - '$remote' '$encoded' '$digest'" < scripts/execute-identity-operator.py > operator-result.json
+            "python3 - '$remote' '$encoded' '$digest' '$IDENTITY_OPERATOR_TARGET' '${IDENTITY_EXPORT_MODE:-preview}'" < scripts/execute-identity-operator.py > operator-result.json
+          if [[ "$IDENTITY_OPERATOR_TARGET" == edge-dev-1 ]]; then
+            jq -e 'keys == ["eligible", "ready", "row_count", "sent", "skipped", "unconfirmed"]
+              and all(.[]; type == "number" and . >= 0 and floor == .)' operator-result.json >/dev/null
+            {
+              printf '## Registered 0x1 Bonds (%s)\n\n' "$IDENTITY_EXPORT_MODE"
+              jq -r '"Bonds: \(.row_count) · Eligible chats: \(.eligible) · Ready: \(.ready) · Sent: \(.sent) · Skipped: \(.skipped) · Unconfirmed: \(.unconfirmed)"' operator-result.json
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$IDENTITY_EXPORT_MODE" == send ]] && ! jq -e '.sent > 0 and .unconfirmed == 0 and .skipped == 0' operator-result.json >/dev/null; then
+              echo '::error::No confirmed deliveries or only partial delivery. Check the summary before dispatching again.'
+              exit 1
+            fi
+            exit 0
+          fi
           python3 -m json.tool operator-result.json
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
+          import json, os
           result = json.load(open('operator-result.json'))
           print('## Observed execution receipt')
           print('Status:', result['status'])
           print('Listed rows:', result['row_count'])
-          print('Read the private result on edge-prod-1:')
-          print('```bash')
-          print('sudo cat ' + result['result_file'])
-          print('```')
-          print('The result file is mode 0600 inside a mode 0700 directory; its contents are not uploaded to GitHub.')
+          if 'result_file' in result:
+              print('Read the private result on ' + os.environ['IDENTITY_OPERATOR_TARGET'] + ':')
+              print('```bash')
+              print('sudo cat ' + result['result_file'])
+              print('```')
+              print('The result file is mode 0600 inside a mode 0700 directory; its contents are not uploaded to GitHub.')
           PY
       - name: Preserve observed result and source provenance
-        if: success()
+        if: success() && inputs.target == 'edge-prod-1'
         uses: actions/upload-artifact@v4
         with:
           name: identity-operator-result

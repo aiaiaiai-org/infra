@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -133,6 +134,21 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(mutation[mutation.index("--network") + 1], "none")
         self.assertEqual(mutation[mutation.index("--pull") + 1], "never")
 
+    def test_fresh_listing_and_admin_lookup_use_only_the_read_only_volume(self):
+        container = self.container()
+        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
+        for args in [["list", "bonds"], ["list", "telegram-admin-recipients", "123"]]:
+            command = execute.docker_command(container, "/tmp/operator", args, "edge-dev-1")
+            self.assertIn("type=volume,source=nilxone-identity-fresh-data,target=/data,readonly", command)
+            self.assertEqual(command[command.index("--network") + 1], "none")
+        for args in [["list", "business-bonds"], ["create-business", "0x1biz", "0x0sky"],
+                     ["list", "telegram-admin-recipients", "0"]]:
+            with self.assertRaises(ValueError):
+                execute.docker_command(container, "/tmp/operator", args, "edge-dev-1")
+        with self.assertRaises(ValueError):
+            execute.docker_command(self.container(), "/tmp/operator",
+                                   ["list", "telegram-admin-recipients", "123"])
+
     def test_public_receipt_never_exports_registered_users(self):
         result = {"bonds": [{"pub_dress": "0x1private-directory-entry", "global_role": "admin"}]}
         receipt = execute.public_receipt(self.container(), result, "/tmp/private/result.json")
@@ -140,28 +156,9 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(receipt["result_file"], "/tmp/private/result.json")
         self.assertNotIn("private-directory-entry", json.dumps(receipt))
         self.assertNotIn("global_role", json.dumps(receipt))
-
-
-    def test_export_uses_the_live_edge_identity_volume_and_read_only_operator(self):
-        identity = self.container()
-        identity["Config"]["Image"] = "ghcr.io/nilx-one/0x1-identity:" + "a" * 40
-        identity["NetworkSettings"] = {"Networks": {"nilx-candidate": {"Aliases": ["nilxone-identity"]}}}
-        identity["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
-        with mock.patch.object(execute.subprocess, "check_output", return_value="nilxone-identity"), \
-             mock.patch.object(execute, "inspect_container", return_value=identity):
-            selected, volume = execute.report_identity()
-        command = execute.docker_command(selected, "/tmp/operator", ["list", "bonds"], volume)
-        self.assertIn("type=volume,source=nilxone-identity-fresh-data,target=/data,readonly", command)
-        with mock.patch.object(execute.subprocess, "check_output", return_value="nilxone-identity\nnilxone-identity-fresh"):
-            with self.assertRaisesRegex(ValueError, "exactly one"):
-                execute.report_identity()
-
-    def test_admin_lookup_has_no_network_or_write_access(self):
-        command = execute.docker_command(
-            self.container(), "/tmp/operator", ["list", "telegram-admin-recipients", "123"],
-        )
-        self.assertIn("type=volume,source=nilxone-identity-data,target=/data,readonly", command)
-        self.assertEqual(command[command.index("--network") + 1], "none")
+        fresh_receipt = execute.public_receipt(self.container(), result, target="edge-dev-1")
+        self.assertNotIn("result_file", fresh_receipt)
+        self.assertNotIn("private-directory-entry", json.dumps(fresh_receipt))
 
     def test_preview_counts_private_admin_chats_without_sending(self):
         payload = {"bonds": [{"pub_dress": "0x1небо"}]}
@@ -203,6 +200,37 @@ class OperatorTests(unittest.TestCase):
         for rejected in [{"id": 42, "type": "group"}, {"id": 456, "type": "private"}]:
             with mock.patch.object(execute, "telegram", return_value=rejected):
                 self.assertFalse(execute.is_private_chat("token", 42))
+
+
+    def test_fresh_preview_does_not_persist_or_print_addresses_and_chat_ids(self):
+        directory = "/tmp/nilxone-operator.0123456789"
+        payload = execute.base64.b64encode(b'{"schema":1,"args":["list","bonds"]}').decode()
+        container = self.container()
+        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
+        listing = {"bonds": [{"pub_dress": "0x1alice"}]}
+        argv = ["operator", directory, payload, hashlib.sha256(b"tool").hexdigest(),
+                "edge-dev-1", "preview"]
+        with mock.patch.object(execute.sys, "argv", argv), \
+             mock.patch.object(Path, "is_file", return_value=True), \
+             mock.patch.object(Path, "is_symlink", return_value=False), \
+             mock.patch.object(Path, "read_bytes", return_value=b"tool"), \
+             mock.patch.object(execute.os, "uname", return_value=mock.Mock(nodename="edge-dev-1")), \
+             mock.patch.object(execute, "inspect_container", return_value=container), \
+             mock.patch.object(execute, "report_bot", return_value=("token", 123)), \
+             mock.patch.object(execute, "is_private_chat", return_value=True), \
+             mock.patch.object(execute, "send_report") as send, \
+             mock.patch.object(execute.subprocess, "check_output", side_effect=[
+                 json.dumps(listing), json.dumps({"chat_ids": [67890, 67890]}),
+             ]), \
+             mock.patch.object(execute.os, "open") as open_file, \
+             mock.patch.object(execute.sys, "stdout", new_callable=io.StringIO) as output:
+            execute.main()
+        open_file.assert_not_called()
+        send.assert_not_called()
+        result = output.getvalue()
+        self.assertNotIn("0x1alice", result)
+        self.assertNotIn("67890", result)
+        self.assertEqual(json.loads(result)["eligible"], 1)
 
 
 if __name__ == "__main__":

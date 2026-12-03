@@ -56,6 +56,13 @@ mock_host = <<~'BASH'
       *'.NetworkSettings.Networks'*) echo nilx-candidate ;;
       *'{{.State.Health.Status}}'*) echo healthy ;;
       *'/aiaiaiai/config') echo '{"enabled":true}' ;;
+      *'/map/0.1.0/basemap.pmtiles')
+        case "$FAIL_STEP" in
+          map-missing) echo '  HTTP/1.1 404 Not Found' >&2; return 1 ;;
+          map-no-range) echo '  HTTP/1.1 200 OK' >&2 ;;
+          *) echo '  HTTP/1.1 206 Partial Content' >&2; return 1 ;;
+        esac
+        ;;
       'rename nilxone-web-candidate nilxone-web-candidate-previous')
         [[ "$FAIL_STEP" != rename ]]
         ;;
@@ -75,6 +82,12 @@ live = "nilxone-web-candidate"
 previous = "#{live}-previous"
 cleanup = "docker rm --force #{live}-next"
 recovery = ["docker rm --force #{live}", "docker rename #{previous} #{live}", "docker start #{live}", cleanup]
+%w[map-missing map-no-range].each do |step|
+  output, status = Open3.capture2e({"FAIL_STEP" => step}, "bash", "-c", mock_host, "mock-host", script_path, "activate", image)
+  require_contract(status.exitstatus == 1 && output.include?("expected HTTP 206"), "expected basemap probe to fail at #{step}:\n#{output}")
+  require_contract(!output.include?("docker rename #{live} #{previous}"), "must leave the live container in place at #{step}:\n#{output}")
+end
+
 %w[rename start].each do |step|
   output, status = Open3.capture2e({"FAIL_STEP" => step}, "bash", "-c", mock_host, "mock-host", script_path, "activate", image)
   commands = output.lines.map(&:chomp)
