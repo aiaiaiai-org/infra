@@ -36,6 +36,8 @@ reject_cross_edge_placement("prism-hubot", "edge-dev-1", "edge-prod-1", "edge-de
 reject_cross_edge_placement("prism-hub", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("prism-ai-tts", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("prism-postgres", "edge-dev-1", "edge-prod-2", "edge-dev-1")
+reject_cross_edge_placement("prism-state-postgres", "edge-dev-1", "edge-prod-2", "edge-dev-1")
+reject_cross_edge_placement("prism-state", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("h-ua-bot", "edge-dev-1", "edge-prod-1", "edge-dev-1")
 reject_cross_edge_placement("4x-errors", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("nilxone-web", "edge-dev-1", "edge-prod-2", "edge-dev-1")
