@@ -215,6 +215,11 @@ jobs:
       - name: Validate Market production Bot release contract
         run: ruby scripts/test-market-bot-production-contract.rb
 
+      - name: Validate the Market host keeps /bot for the bots
+        run: |
+          ruby scripts/check-market-host-routes.rb
+          ruby scripts/test-market-host-routes.rb
+
       - name: Validate market production PostgreSQL isolation
         run: ruby scripts/test-market-postgres-contract.rb
 
