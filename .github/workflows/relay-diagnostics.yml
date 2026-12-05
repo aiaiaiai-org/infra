@@ -1,0 +1,65 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# Pull-based relay: a producer asks for a read-only log summary of its own workloads by creating a
+# deployment in its own repository; infra finds the request, reads the containers over SSH and
+# publishes counts as annotations the producer reads back. The producer holds no credential for
+# infra and infra names no producer; see docs/producer-diagnostics.md.
+name: Relay diagnostics
+
+on:
+  schedule:
+    # Every 15 minutes, off the Reconcile deliveries minutes. Best-effort, like any schedule.
+    - cron: '12,27,42,57 * * * *'
+  workflow_dispatch:
+    inputs:
+      producer:
+        description: 'Only this producer repository (default: every one whose contracts opt in)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: relay-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      requests: ${{ steps.plan.outputs.requests }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Plan from contracts and producer requests
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER: ${{ inputs.producer }}
+        run: |
+          set -Eeuo pipefail
+          args=()
+          if [[ -n "$PRODUCER" ]]; then args+=(--producer "$PRODUCER"); fi
+          ruby scripts/plan-diagnostics.rb "${args[@]}"
+
+  diagnose:
+    name: Diagnose ${{ matrix.request.producer }} request ${{ matrix.request.request }} on ${{ matrix.request.target }}
+    needs: plan
+    if: ${{ needs.plan.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        request: ${{ fromJSON(needs.plan.outputs.requests) }}
+    uses: ./.github/workflows/diagnose-workloads.yml
+    with:
+      producer: ${{ matrix.request.producer }}
+      request: ${{ format('{0}', matrix.request.request) }}
+      hours: ${{ format('{0}', matrix.request.hours) }}
+      target: ${{ matrix.request.target }}
+      workloads: ${{ join(matrix.request.workloads, ',') }}
+    secrets: inherit

@@ -172,6 +172,8 @@ The deployment workflow uses `1927` when `SSH_PORT` is not set. A dedicated test
 
 The selected ref is the infra ref for the 0x1/Market edge surfaces only. Prism workloads are container workloads on `edge-prod-2`, delivered by this repository from their attested images ([docs/automatic-delivery.md](docs/automatic-delivery.md)). The edge deployment workflow cannot deploy Prism to `edge-prod-1`.
 
+Producers can ask for a read-only, counts-only summary of their own workloads' logs through **Relay diagnostics**, with no credential for this repository ([docs/producer-diagnostics.md](docs/producer-diagnostics.md)).
+
 
 ## Rollout dependency
 
