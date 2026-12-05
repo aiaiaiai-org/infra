@@ -118,6 +118,9 @@ jobs:
       - name: Validate delivery workflow wiring
         run: ruby scripts/validate-delivery-workflows.rb
 
+      - name: Test producer diagnostics planner
+        run: ruby scripts/test-plan-diagnostics.rb
+
       - name: Test product placement boundary
         run: ruby scripts/test-workload-placement-policy.rb
 

@@ -1,0 +1,146 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# One producer request: record it, read the targeted containers' logs over SSH as counts only, settle
+# the record. Relay diagnostics plans the inputs; nothing outside this repository calls it.
+name: Diagnose workloads
+
+on:
+  workflow_call:
+    inputs:
+      producer:
+        description: Producer repository (owner/name) that asked
+        required: true
+        type: string
+      request:
+        description: Id of the producer's request deployment
+        required: true
+        type: string
+      hours:
+        description: Hours of container logs to summarize (1-168)
+        required: true
+        type: string
+      target:
+        description: Server contract name, which is also the GitHub Environment holding its SSH credentials
+        required: true
+        type: string
+      workloads:
+        description: Comma-separated workload (container) names of the producer on that server
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  record:
+    name: Record request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Create deployment record
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER: ${{ inputs.producer }}
+          REQUEST: ${{ inputs.request }}
+          HOURS: ${{ inputs.hours }}
+          TARGET: ${{ inputs.target }}
+          WORKLOADS: ${{ inputs.workloads }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$PRODUCER" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$REQUEST" =~ ^[0-9]{1,18}$ ]]
+          [[ "$HOURS" =~ ^[0-9]{1,3}$ ]] && (( HOURS >= 1 && HOURS <= 168 ))
+          [[ "$TARGET" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "$WORKLOADS" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]]
+          slug="$(printf '%s' "$PRODUCER" | tr '/' '-' | tr '[:upper:]' '[:lower:]')"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg ref "$GITHUB_SHA" --arg environment "diagnostics/$slug" --arg run "$run_url" \
+            --arg producer "$PRODUCER" --arg target "$TARGET" --argjson request "$REQUEST" --argjson hours "$HOURS" \
+            '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
+              transient_environment: false, production_environment: false,
+              description: "Log summary requested by \($producer)",
+              payload: {producer: $producer, request: $request, target: $target, hours: $hours, run: $run}}' > "$RUNNER_TEMP/deployment.json"
+          id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input "$RUNNER_TEMP/deployment.json" --jq .id)"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+            -f state=in_progress -f log_url="$run_url" > /dev/null
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  collect:
+    name: Summarize logs on ${{ inputs.target }}
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment:
+      name: ${{ inputs.target }}
+    env:
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+      HOURS: ${{ inputs.hours }}
+      WORKLOADS: ${{ inputs.workloads }}
+      REQUEST: ${{ inputs.request }}
+      PRODUCER: ${{ inputs.producer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST" && test -n "$SSH_USER" && test -n "$SSH_PRIVATE_KEY"
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          [[ "$HOURS" =~ ^[0-9]{1,3}$ ]] && (( HOURS >= 1 && HOURS <= 168 ))
+          [[ "$WORKLOADS" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]]
+          install -m 0700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 0600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null
+          test -s "$HOME/.ssh/known_hosts"
+
+      - name: Read counts of diagnostic tokens (no log lines)
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          # The script is sent on stdin and only counts allowlisted tokens; see its header.
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT" \
+            "$SSH_USER@$SSH_HOST" bash -s -- "$HOURS" ${WORKLOADS//,/ } \
+            < scripts/summarize-container-logs.sh | tee "$RUNNER_TEMP/summary.txt"
+          {
+            echo "## Log summary for request $REQUEST from $PRODUCER"
+            echo '~~~text'
+            cat "$RUNNER_TEMP/summary.txt"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the summary as annotations
+        run: ruby scripts/emit-summary-annotations.rb "$REQUEST" "$RUNNER_TEMP/summary.txt"
+
+  settle:
+    name: Settle request record
+    needs: [record, collect]
+    if: ${{ always() && needs.record.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set final deployment status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ needs.record.outputs.id }}
+          COLLECT_RESULT: ${{ needs.collect.result }}
+        run: |
+          set -Eeuo pipefail
+          state=failure
+          [[ "$COLLECT_RESULT" == success ]] && state=success
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state="$state" -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          echo "Diagnostics request $DEPLOYMENT_ID: $state"

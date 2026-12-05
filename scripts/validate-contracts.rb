@@ -211,6 +211,17 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
       abort("#{path}: runtime.prepareEnvSecrets needs runtime.prepareEnv, whose runtime.env it injects") if prepare_secrets && !prepare_env
     end
 
+    # Diagnostics: the producer may ask for a read-only, counts-only summary of this workload's logs
+    # (Relay diagnostics, docs/producer-diagnostics.md). Opting in is a reviewed contract change.
+    diagnostics = spec["diagnostics"]
+    unless diagnostics.nil?
+      abort("#{path}: diagnostics must be a mapping") unless diagnostics.is_a?(Hash)
+      unknown = diagnostics.keys - %w[logs]
+      abort("#{path}: unknown diagnostics keys #{unknown.join(', ')}") unless unknown.empty?
+      abort("#{path}: diagnostics.logs must be true") unless diagnostics["logs"] == true
+      abort("#{path}: diagnostics need a container runtime") unless runtime["kind"].nil? || runtime["kind"] == "container"
+    end
+
     # Automatic delivery: infra deploys the producer's verified branch head on its own.
     delivery = spec["delivery"]
     unless delivery.nil?
