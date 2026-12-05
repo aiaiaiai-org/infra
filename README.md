@@ -215,7 +215,7 @@ The credential a product repository needs to hold is therefore narrowed to whate
 
 ## GitHub relay
 
-GitHub events (new issues, assignees, close/reopen, and GitHub Projects status changes) reach Discord and Telegram through a Cloudflare Worker rather than the edge: `projects_v2_item` events exist only on organization webhooks and can't trigger Actions. `RELAY_ROUTES` maps a source, an organization or a single `owner/repo`, to its destinations. The Worker lives in [`deploy/github-relay/`](deploy/github-relay/README.md), its secrets in the `github-relay` GitHub Environment, and `deploy-github-relay.yml` deploys it.
+GitHub events (new issues, assignees, close/reopen, and GitHub Projects status changes) reach Discord and Telegram through a Cloudflare Worker rather than the edge: `projects_v2_item` events exist only on organization webhooks and can't trigger Actions. `RELAY_ROUTES` maps a source, an organization or a single `owner/repo`, to its destinations. The Worker lives in [`deploy/github-relay/`](deploy/github-relay/README.md), its secrets in the `github-relay` GitHub Environment, and it is deployed with `wrangler` (see its README).
 
 ## Repository layout
 
@@ -249,7 +249,6 @@ GitHub events (new issues, assignees, close/reopen, and GitHub Projects status c
 └── .github/workflows/
     ├── ci.yml
     ├── deploy-aiaiaiai-edge.yml
-    ├── deploy-github-relay.yml
     ├── deploy-market.yml
     ├── deploy-nilx-web.yml
     ├── deploy-prism.yml

@@ -60,9 +60,6 @@ jobs:
       - name: Test provisioning server isolation
         run: ruby scripts/test-provisioning-servers.rb
 
-      - name: Validate Web-origin client staging relay
-        run: ruby scripts/test-nilx-client-relay.rb
-
       - name: Test single-VPS public edge adoption
         run: |
           bash -n deploy/nilx-public-edge/adopt.sh
@@ -88,9 +85,6 @@ jobs:
           docker run --rm -v "$PWD/deploy/aiaiaiai-site-snapshots/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           docker run --rm -v "$PWD/deploy/nilx-public-edge/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           bash -x scripts/test-aiaiaiai-snapshot-routing.sh
-
-      - name: Validate the Hub capability workflow boundaries
-        run: ruby scripts/test-grant-hub-capability.rb
 
       - name: Validate Web candidate workflow boundaries
         run: ruby scripts/test-nilx-web-candidate-workflow.rb

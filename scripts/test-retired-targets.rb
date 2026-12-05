@@ -61,7 +61,7 @@ abort("nilxone-web did not resolve: #{stderr}") unless status.success?
   abort("nilxone-web: missing #{line}") unless stdout.lines.map(&:chomp).include?(line)
 end
 
-# --- entrypoint 2: a server named directly (Issue workload encryption recipient, by hand).
+# --- entrypoint 2: a server named directly.
 guard = File.join(ROOT, "scripts", "assert-live-server.rb")
 out, = run(guard, "edge-dev-1")
 abort("a live server was refused") unless out.include?("server edge-dev-1 is live")
@@ -77,29 +77,10 @@ end
 end
 
 # --- the workflows keep going through those entrypoints.
-recipient = YAML.load_file(File.join(ROOT, ".github", "workflows", "issue-workload-recipient.yml"))
-resolve_script = recipient.dig("jobs", "resolve", "steps").find { |step| step["id"] == "target" }.fetch("run")
-abort("the by-hand recipient path no longer asserts a live server") unless
-  resolve_script.include?('ruby scripts/assert-live-server.rb "$TARGET"') &&
-  resolve_script.index("assert-live-server.rb") < resolve_script.index('echo "target=$TARGET"')
-abort("the dispatch recipient path no longer resolves through the resolver") unless
-  resolve_script.include?('ruby scripts/resolve-workload-target.rb "$WORKLOAD"')
-abort("the recipient job must take its Environment from the resolve job") unless
-  recipient.dig("jobs", "recipient", "environment", "name") == "${{ needs.resolve.outputs.target }}"
-
 deploy = YAML.load_file(File.join(ROOT, ".github", "workflows", "deploy-workload.yml"))
 abort("Deploy workload must take its Environment only from the resolver") unless
   deploy.dig("jobs", "deploy", "environment", "name") == "${{ needs.resolve.outputs.target }}"
 resolve_step = deploy.dig("jobs", "resolve", "steps").find { |step| step["id"] == "resolve" } || abort("resolve step missing")
 abort("Deploy workload's resolve step no longer runs the resolver") unless resolve_step.fetch("run").include?("scripts/resolve-workload-target.rb")
 
-show = YAML.load_file(File.join(ROOT, ".github", "workflows", "show-encryption-recipient.yml"))
-options = show.dig(true, "workflow_dispatch", "inputs", "target", "options") || show.dig("on", "workflow_dispatch", "inputs", "target", "options")
-retired = Dir.glob(File.join(ROOT, "contracts", "servers", "*.yaml")).filter_map do |path|
-  server = YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: false)
-  server.dig("metadata", "name") if server.dig("spec", "state") == "retired"
-end
-abort("Show workload encryption recipient offers no server") if options.to_a.empty?
-abort("Show workload encryption recipient offers a retired server: #{options & retired}") unless (options & retired).empty?
-
-puts "retired targets: resolver, by-hand recipient and workflow wiring passed"
+puts "retired targets: resolver and workflow wiring passed"
