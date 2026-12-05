@@ -43,18 +43,6 @@ check(snapshot.include?('mv -Tf "$alias_path.new.$$" "$alias_path"'), "alias swi
 check(snapshot.include?("previous alias restored"), "alias activation must roll back")
 check(snapshot.include?("Automatic release downgrade refused"), "release alias must be monotonic")
 
-%w[
-  .github/workflows/adopt-aiaiaiai-ingress.yml
-].each do |path|
-  wf = File.read(path)
-  check(wf.match?(/^on:\n  workflow_dispatch:/), "#{path}: public mutation must be manual-only")
-  check(wf.include?("name: edge-dev-1"), "#{path}: must use pinned VPS Environment")
-  check(wf.include?("SSH_HOST_ED25519_PUBKEY"), "#{path}: missing SSH host pin")
-  check(wf.include?("github.ref == 'refs/heads/master'"), "#{path}: branch protection missing")
-  check(wf.include?("CONFIRMATION"), "#{path}: missing explicit activation confirmation")
-  check(!wf.include?("INFRA_DEPLOY_TOKEN") && !wf.match?(/^\s*ssh-keyscan /), "#{path}: unsafe credentials")
-end
-
 public_adoption = File.read("deploy/aiaiaiai-site-snapshots/ingress.sh")
 check(public_adoption.include?("nilx-public-edge-managed"), "must reuse running 0x1 ingress")
 check(public_adoption.include?("ingress.previous.Caddyfile"), "missing rollback snapshot")

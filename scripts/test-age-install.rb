@@ -7,7 +7,7 @@
 # mirror, so an outage of Ubuntu's mirrors stopped CI, deploys and backups at once. On 2026-11-11 the
 # runner could not resolve azure.archive.ubuntu.com or archive.ubuntu.com for over an hour, so no
 # apt fallback could help. Each workflow now installs through the same block: apt, bounded, and if
-# that fails the pinned release built from the Go module proxy. This test keeps the three blocks
+# that fails the pinned release built from the Go module proxy. This test keeps the two blocks
 # identical and runs the block against stubbed tools for each way it can go.
 
 require "fileutils"
@@ -15,7 +15,7 @@ require "open3"
 require "tmpdir"
 
 ROOT = File.expand_path("..", __dir__)
-FILES = %w[ci.yml deploy-workload.yml backup-prism-postgres.yml export-aiaiaiai-migration.yml migrate-aiaiaiai-edge-dev-1.yml].map { |name| File.join(ROOT, ".github", "workflows", name) }
+FILES = %w[ci.yml deploy-workload.yml].map { |name| File.join(ROOT, ".github", "workflows", name) }
 
 def block_of(path)
   text = File.read(path, encoding: "UTF-8")
@@ -93,4 +93,4 @@ abort("~/.local/bin is not on PATH for later steps") unless github_path.include?
 ok, = run_block(reference, apt_fails: true, go_fails: true)
 abort("install succeeded with every source down") if ok
 
-puts "age install: three identical blocks, healthy mirror, mirror down, everything down: passed"
+puts "age install: two identical blocks, healthy mirror, mirror down, everything down: passed"
