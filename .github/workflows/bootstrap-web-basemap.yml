@@ -113,14 +113,18 @@ jobs:
           volume="$1"
           shift
           docker volume inspect "$volume" >/dev/null
-          pmtiles=ghcr.io/protomaps/go-pmtiles:v1.31.2
+          pmtiles=docker.io/protomaps/go-pmtiles:v1.31.2
           bbox=29.75,49.95,31.35,51.15
 
           if docker run --rm -v "$volume:/data:ro" alpine:3.22 test -s /data/basemap.pmtiles; then
             echo "Basemap already present in $volume"
           else
             build_url=
-            docker pull "$pmtiles"
+            if ! docker pull "$pmtiles"; then
+              echo "Docker Hub pull failed; trying the same official release on GHCR" >&2
+              pmtiles=ghcr.io/protomaps/go-pmtiles:v1.31.2
+              docker pull "$pmtiles"
+            fi
             for key in "$@"; do
               [[ "$key" =~ ^[0-9]{8}\.pmtiles$ ]] || exit 2
               candidate="https://build.protomaps.com/$key"
