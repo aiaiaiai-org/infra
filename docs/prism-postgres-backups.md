@@ -6,8 +6,8 @@ VPS is **not** a disaster-recovery backup.
 
 Paid S3 backups are **not activated** for the first h-ua-bot release, by the
 project owner's decision on 26 October 2026. No scheduled backup runs.
-The optional `.github/workflows/backup-prism-postgres.yml` workflow can
-produce a consistent custom-format `pg_dump` **only on manual dispatch**,
+The `scripts/backup-prism-postgres.sh` script (its workflow was removed as unused) can
+produce a consistent custom-format `pg_dump` **only when run by hand**,
 after configuring an external destination and independent recovery keypair.
 A GitHub runner streams it directly over pinned-key SSH, encrypts it with **age**, and uploads it
 to an external S3-compatible bucket using TLS. No plaintext dump is persisted

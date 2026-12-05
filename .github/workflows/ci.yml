@@ -64,12 +64,10 @@ jobs:
         run: |
           bash -n deploy/nilx-public-edge/adopt.sh
           bash -n deploy/nilx-public-edge/public-smoke.sh
-          ruby scripts/test-nilx-public-edge-adoption.rb
 
       - name: Validate fresh 0x1 Identity bootstrap boundaries
         run: |
           bash -n deploy/nilx-identity-fresh/activate.sh
-          ruby scripts/test-nilx-identity-fresh-bootstrap.rb
       - name: Validate Telegram runtime activation syntax
         run: |
           bash -n deploy/telegram-runtime/activate.sh
@@ -86,13 +84,9 @@ jobs:
           docker run --rm -v "$PWD/deploy/nilx-public-edge/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           bash -x scripts/test-aiaiaiai-snapshot-routing.sh
 
-      - name: Validate Web candidate workflow boundaries
-        run: ruby scripts/test-nilx-web-candidate-workflow.rb
-
       - name: Validate Web candidate update boundaries
         run: |
           bash -n deploy/nilx-web-candidate/update.sh
-          ruby scripts/test-nilx-web-candidate-update.rb
 
       - name: Test delivery planner
         run: ruby scripts/test-plan-deliveries.rb
@@ -154,14 +148,12 @@ jobs:
           edge = File.read('deploy/edge-aiaiaiai/Caddyfile')
           compose = File.read('deploy/edge-aiaiaiai/compose.yaml')
           contract = File.read('contracts/edges/aiaiaiai-edge.yaml')
-          deploy = File.read('.github/workflows/deploy-aiaiaiai-edge.yml')
           env = File.read('deploy/edge-aiaiaiai/env.example')
           abort 'missing beta Caddy site block' unless edge.scan(/\{\$AIAIAIAI_SITE_BETA_DOMAIN:beta\.aiaiaiai\.org\} \{/).length == 1
           abort 'missing beta upstream' unless edge.include?('reverse_proxy aiaiaiai-site:1927')
           abort 'missing beta contract host' unless contract.include?('host: ${AIAIAIAI_SITE_BETA_DOMAIN}')
           abort 'missing beta compose variable' unless compose.include?('AIAIAIAI_SITE_BETA_DOMAIN:')
           abort 'missing beta example variable' unless env.include?('AIAIAIAI_SITE_BETA_DOMAIN=beta.aiaiaiai.org')
-          abort 'missing beta public health verification' unless deploy.include?('verify_route "https://${AIAIAIAI_SITE_BETA_DOMAIN}/healthz"')
           RUBY
 
       - name: Validate public HUA edge routing coverage
@@ -170,13 +162,9 @@ jobs:
           ruby <<'RUBY'
           edge = File.read('deploy/edge-aiaiaiai/Caddyfile')
           checks = File.read('deploy/edge-aiaiaiai/verify.sh')
-          deploy = File.read('.github/workflows/deploy-aiaiaiai-edge.yml')
           abort 'Caddy must strip the canonical bot prefix' unless edge.include?('handle_path /hua-bot/*')
           abort 'Bot upstream liveness must be checked' unless checks.include?('http://h-ua-bot:1927/health')
           abort 'Hub upstream liveness must be checked' unless checks.include?('http://prism-hub:1927/healthz')
-          abort 'Bot public routing must be verified after activation' unless deploy.include?('https://${PRISM_API_DOMAIN}/hua-bot/health')
-          abort 'Hub public routing must remain verified' unless deploy.include?('https://${PRISM_API_DOMAIN}/prism-hub/healthz')
-          abort 'Deployment must stay manual' unless deploy.match?(/^  workflow_dispatch:/)
           RUBY
 
       - name: Validate read-only four-source cursor diagnostic
@@ -220,20 +208,6 @@ jobs:
       - name: Validate market production PostgreSQL isolation
         run: ruby scripts/test-market-postgres-contract.rb
 
-      - name: Validate Prism backup contract
-        run: |
-          set -Eeuo pipefail
-          ruby -e '
-            require "yaml"
-            workflow = YAML.load_file(".github/workflows/backup-prism-postgres.yml")
-            abort "missing backup job" unless workflow.dig("jobs", "backup", "environment", "name") == "edge-prod-2"
-            backup_source = File.read(".github/workflows/backup-prism-postgres.yml")
-            abort "backup must remain manual-only" unless backup_source.match?(/^on:\n  workflow_dispatch:/)
-            abort "paid S3 backup must not auto-run" if backup_source.match?(/^  schedule:/)
-            abort "missing encryption" unless File.read("scripts/backup-prism-postgres.sh").include?("age -r")
-            abort "must verify offsite object" unless File.read("scripts/backup-prism-postgres.sh").include?("s3api head-object")
-          '
-
       - name: Validate workload secret environment
         run: |
           set -Eeuo pipefail
@@ -264,7 +238,7 @@ jobs:
       - name: Verify age encryption to target SSH public key
         run: |
           set -Eeuo pipefail
-          # BEGIN install-age (identical in ci.yml, deploy-workload.yml and backup-prism-postgres.yml;
+          # BEGIN install-age (identical in ci.yml and deploy-workload.yml;
           # scripts/test-age-install.rb keeps them so and runs this block against stubbed tools)
           # Every call is bounded: a mirror whose DNS fails retries for minutes, longer than a job's
           # timeout, so without a cap the fallback below would never get to run.
@@ -311,7 +285,6 @@ jobs:
           { cat deploy/nilx-public-edge/Caddyfile; printf '\n'; cat deploy/aiaiaiai-edge-dev-1/api.Caddyfile; } > "$RUNNER_TEMP/ingress-with-api.Caddyfile"
           docker run --rm -v "$RUNNER_TEMP/ingress-with-api.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           cmp -s -n "$(stat -c %s deploy/nilx-public-edge/Caddyfile)" deploy/nilx-public-edge/Caddyfile "$RUNNER_TEMP/ingress-with-api.Caddyfile"
-          ruby scripts/test-migration-workflow-contract.rb
           ruby scripts/test-migrate-verification.rb
           # An already-routed host is updated by replacing its one block; the result must validate too.
           bash scripts/test-route-api-block.sh

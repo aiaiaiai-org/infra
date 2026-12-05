@@ -248,7 +248,6 @@ GitHub events (new issues, assignees, close/reopen, and GitHub Projects status c
 │   └── workload-secret-env.rb
 └── .github/workflows/
     ├── ci.yml
-    ├── deploy-aiaiaiai-edge.yml
     ├── deploy-market.yml
     ├── deploy-nilx-web.yml
     ├── deploy-prism.yml

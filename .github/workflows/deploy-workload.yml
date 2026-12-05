@@ -270,7 +270,7 @@ jobs:
           WORKLOAD_SECRET_ENVELOPE: ${{ github.event.client_payload.secrets_age }}
         run: |
           set -Eeuo pipefail
-          # BEGIN install-age (identical in ci.yml, deploy-workload.yml and backup-prism-postgres.yml;
+          # BEGIN install-age (identical in ci.yml and deploy-workload.yml;
           # scripts/test-age-install.rb keeps them so and runs this block against stubbed tools)
           # Every call is bounded: a mirror whose DNS fails retries for minutes, longer than a job's
           # timeout, so without a cap the fallback below would never get to run.
