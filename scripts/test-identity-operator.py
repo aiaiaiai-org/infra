@@ -3,7 +3,6 @@
 import copy
 import hashlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import tempfile
@@ -134,74 +133,6 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(mutation[mutation.index("--network") + 1], "none")
         self.assertEqual(mutation[mutation.index("--pull") + 1], "never")
 
-    def test_fresh_listing_exports_only_addresses_and_rejects_writes(self):
-        container = self.container()
-        target = "edge-dev-1"
-        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
-        listing = execute.docker_command(container, "/tmp/operator", ["list", "bonds"], target)
-        self.assertIn("type=volume,source=nilxone-identity-fresh-data,target=/data,readonly", listing)
-        with self.assertRaises(ValueError):
-            execute.docker_command(container, "/tmp/operator", ["create-business", "0xdtest", "0x1alice"], target)
-        with self.assertRaises(ValueError):
-            execute.docker_command(self.container(), "/tmp/operator", ["list", "bonds"], target)
-        result = {"bonds": [{"pub_dress": "0x1alice", "global_role": "admin"}]}
-        self.assertEqual(execute.pub_dress_only(result), {"bonds": [{"pub_dress": "0x1alice"}]})
-        self.assertEqual(execute.pub_dress_only({"bonds": []}), {"bonds": []})
-
-    def test_export_is_sent_only_to_the_configured_private_chat(self):
-        container = self.container()
-        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
-        # The Identity runtime is token-free: the credential is the bot's.
-        self.assertNotIn("TELEGRAM_BOT_TOKEN", json.dumps(container["Config"]["Env"]))
-        bot = json.dumps([{"State": {"Running": True}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=123:fake"]}}])
-        args = (container, "/tmp/operator", ["list", "bonds"], "42", {"bonds": [{"pub_dress": "0x1alice"}]})
-        me = {"ok": True, "result": {"id": 123, "is_bot": True, "username": "nilxone_bot"}}
-        with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
-             mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
-                 returncode=0, stdout='{"verified":false}',
-             )), mock.patch.object(execute, "urlopen") as open_url:
-            with self.assertRaises(ValueError):
-                execute.send_owner_export(*args)
-            open_url.assert_not_called()
-        with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
-             mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
-                 returncode=0, stdout='{"verified":true}',
-             )) as verify, mock.patch.object(execute, "urlopen") as open_url, \
-             mock.patch.object(execute.json, "load", side_effect=[
-                 me,
-                 {"ok": True, "result": {"id": 42, "type": "private"}},
-                 {"ok": True, "result": {"chat": {"id": 42}, "document": {}}},
-                 me,
-                 {"ok": True, "result": {"id": 42, "type": "supergroup"}},
-             ]):
-            execute.send_owner_export(*args)
-            self.assertEqual(verify.call_args.args[0][-4:], ["verify-telegram-recipient", "0x0sky", "123", "42"])
-            self.assertEqual(open_url.call_count, 3)
-            delivery = open_url.call_args.args[0]
-            self.assertTrue(delivery.full_url.endswith("/sendDocument"))
-            self.assertIn(b"0x1alice", delivery.data)
-            with self.assertRaises(ValueError):
-                execute.send_owner_export(*args)
-            self.assertEqual(open_url.call_count, 5)
-        # Another bot's token, or no running bot, sends nothing.
-        for wrong in (
-            {"ok": True, "result": {"id": 123, "is_bot": True, "username": "someother_bot"}},
-        ):
-            with mock.patch.object(execute.subprocess, "check_output", return_value=bot), \
-                 mock.patch.object(execute.subprocess, "run", return_value=mock.Mock(
-                     returncode=0, stdout='{"verified":true}',
-                 )), mock.patch.object(execute, "urlopen") as open_url, \
-                 mock.patch.object(execute.json, "load", side_effect=[wrong]):
-                with self.assertRaises(ValueError):
-                    execute.send_owner_export(*args)
-                self.assertEqual(open_url.call_count, 1)
-        stopped = json.dumps([{"State": {"Running": False}, "Config": {"Env": ["TELEGRAM_BOT_TOKEN=123:fake"]}}])
-        with mock.patch.object(execute.subprocess, "check_output", return_value=stopped), \
-             mock.patch.object(execute, "urlopen") as open_url:
-            with self.assertRaises(ValueError):
-                execute.send_owner_export(*args)
-            open_url.assert_not_called()
-
     def test_public_receipt_never_exports_registered_users(self):
         result = {"bonds": [{"pub_dress": "0x1private-directory-entry", "global_role": "admin"}]}
         receipt = execute.public_receipt(self.container(), result, "/tmp/private/result.json")
@@ -209,31 +140,14 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(receipt["result_file"], "/tmp/private/result.json")
         self.assertNotIn("private-directory-entry", json.dumps(receipt))
         self.assertNotIn("global_role", json.dumps(receipt))
-        fresh_receipt = execute.public_receipt(self.container(), result, target="edge-dev-1")
-        self.assertNotIn("result_file", fresh_receipt)
-        self.assertNotIn("private-directory-entry", json.dumps(fresh_receipt))
 
-    def test_fresh_export_never_writes_a_result_file(self):
-        directory = "/tmp/nilxone-operator.0123456789"
-        payload = execute.base64.b64encode(b'{"schema":1,"args":["list","bonds"]}').decode()
-        container = self.container()
-        container["Mounts"][0]["Name"] = "nilxone-identity-fresh-data"
-        listing = {"bonds": [{"pub_dress": "0x1alice"}]}
-        for error, status in [(None, "sent"), (OSError(), "unconfirmed")]:
-            with self.subTest(status=status), \
-                 mock.patch.object(execute.sys, "argv", ["operator", directory, payload, hashlib.sha256(b"tool").hexdigest(), "edge-dev-1", "42"]), \
-                 mock.patch.object(Path, "is_file", return_value=True), \
-                 mock.patch.object(Path, "is_symlink", return_value=False), \
-                 mock.patch.object(Path, "read_bytes", return_value=b"tool"), \
-                 mock.patch.object(execute.subprocess, "check_output", side_effect=[json.dumps([container]), json.dumps(listing)]), \
-                 mock.patch.object(execute, "send_owner_export", side_effect=error), \
-                 mock.patch.object(execute.os, "open") as open_file, \
-                 mock.patch.object(execute.sys, "stdout", new_callable=io.StringIO) as output:
-                execute.main()
-                open_file.assert_not_called()
-                receipt = json.loads(output.getvalue())
-                self.assertEqual(receipt["telegram_delivery"], status)
-                self.assertNotIn("result_file", receipt)
+
+    def test_infra_operator_has_no_telegram_or_edge_dev_export(self):
+        source = Path(execute.__file__).read_text()
+        workflow = Path(execute.__file__).parent.parent / ".github/workflows/identity-operator.yml"
+        for text in [source, workflow.read_text()]:
+            for forbidden in ["sendDocument", "api.telegram.org", "NILX_OPERATOR_TELEGRAM_CHAT_ID", "edge-dev-1"]:
+                self.assertNotIn(forbidden, text)
 
 
 if __name__ == "__main__":
