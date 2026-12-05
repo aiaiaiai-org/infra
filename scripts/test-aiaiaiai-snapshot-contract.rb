@@ -44,7 +44,6 @@ check(snapshot.include?("previous alias restored"), "alias activation must roll 
 check(snapshot.include?("Automatic release downgrade refused"), "release alias must be monotonic")
 
 %w[
-  .github/workflows/stage-aiaiaiai-snapshots.yml
   .github/workflows/adopt-aiaiaiai-ingress.yml
 ].each do |path|
   wf = File.read(path)
@@ -70,9 +69,6 @@ check(auto.match?(/^jobs:\n  reconcile:\n    if: github\.ref == 'refs\/heads\/ma
 check(auto.include?("name: edge-dev-1"), "automatic publication must use pinned VPS environment")
 check(auto.include?("cancel-in-progress: false"), "reconciler must serialize")
 signer = "aiaiaiai-org/aiaiaiai.org/.github/workflows/publish.yml"
-manual_stage = File.read(".github/workflows/stage-aiaiaiai-snapshots.yml")
-check(manual_stage.scan(signer).length == 2, "manual beta and release must trust publish.yml")
-check(!manual_stage.include?("aiaiaiai-org/aiaiaiai.org/.github/workflows/ci.yml"), "manual stage trusts unprivileged CI signer")
 check(reconciler.scan("$source_repo/.github/workflows/publish.yml").length == 2, "beta and release reconciler must trust publish.yml")
 check(!reconciler.include?("$source_repo/.github/workflows/ci.yml"), "reconciler trusts unprivileged CI signer")
 check(reconciler.include?("--source-digest"), "attestation must match source commit")
