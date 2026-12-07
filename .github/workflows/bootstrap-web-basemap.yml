@@ -4,6 +4,13 @@ name: Restore 0x1 map data on edge-dev-1
 
 on:
   workflow_dispatch:
+    inputs:
+      container:
+        description: The Web container whose read-only map-data volume to fill
+        required: true
+        type: choice
+        default: nilxone-web-candidate
+        options: [nilxone-web-candidate, nilxone-web]
 
 permissions:
   contents: read
@@ -59,13 +66,15 @@ jobs:
 
       - name: Resolve the mounted map volume and Web release
         id: web
+        env:
+          WEB_CONTAINER: ${{ inputs.container }}
         run: |
           set -Eeuo pipefail
-          mount_info="$(ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map bash -s <<'REMOTE'
+          case "$WEB_CONTAINER" in nilxone-web-candidate|nilxone-web) ;; *) exit 1 ;; esac
+          mount_info="$(ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map "web='$WEB_CONTAINER' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           test "$(hostname)" = edge-dev-1
           test "$(id -un)" = deploy
-          web=nilxone-web-candidate
           if [[ "$(docker inspect --format '{{.State.Running}}' "$web")" != true ]]; then
             echo "Web container $web is not running" >&2
             exit 1
