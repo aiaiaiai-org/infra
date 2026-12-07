@@ -94,11 +94,14 @@ check("a fresh request for an offered job becomes the contract's command with it
                      "argv" => %w[bin/send --send --audience admins],
                      "input_sha256" => Digest::SHA256.hexdigest('{"a":1}'), "requester" => REQUESTER }])
 
+requests, = plan(contracts: BASE, routes: ROUTES.merge(REQUESTS => [deployment(11, age: 11 * 3600)]))
+check("a request waits for a late relay run up to 12 hours", requests.map { |r| r["request"] } == [11])
+
 requests, = plan(contracts: BASE, routes: ROUTES.merge(REQUESTS => [deployment(11)], RECORDED => [{ "payload" => { "request" => 11 } }]))
 check("a request infra already recorded is not planned again", requests.empty?)
 
 invalid = [
-  deployment(1, ref: "feature"), deployment(2, age: 7200),
+  deployment(1, ref: "feature"), deployment(2, age: 13 * 3600),
   deployment(3, payload: payload(arguments: { "audience" => "anyone" })),
   deployment(4, payload: payload(arguments: { "audience" => "admins", "extra" => "x" })),
   deployment(5, payload: payload(arguments: {})),

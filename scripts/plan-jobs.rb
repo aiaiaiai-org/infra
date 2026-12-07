@@ -12,7 +12,7 @@
 # requester: who may ask for what is data in the reviewed contracts.
 #
 # A request is planned once: the planner skips the ones infra already recorded in its own
-# `jobs/<requester>` environment, requests older than an hour, and anything that does not match a
+# `jobs/<requester>` environment, requests older than 12 hours, and anything that does not match a
 # declared job exactly. The input itself is not planned: the runner reads it from the immutable
 # request and checks it against the digest planned here.
 #
@@ -29,7 +29,8 @@ require_relative "lib/producer_jobs"
 
 ROOT = File.expand_path("..", __dir__)
 REQUEST_ENVIRONMENT = "jobs/run"
-MAX_AGE_SECONDS = 3600
+# GitHub runs schedules best-effort, in practice hours apart, so a request waits up to 12 hours.
+MAX_AGE_SECONDS = 12 * 3600
 MAX_PER_RUN = 5
 WORKLOAD = /\A[a-z0-9][a-z0-9-]*\z/
 PAYLOAD_KEYS = %w[workload job arguments input].freeze

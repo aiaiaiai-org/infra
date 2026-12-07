@@ -34,10 +34,12 @@ the command line needs no quoting on the server. `scripts/validate-contracts.rb`
    (`deployments: write`), with
    `payload: {"workload": W, "job": J, "arguments": {...}, "input": "..."}`. `arguments` and `input`
    are present exactly when the job declares them; `input` is a UTF-8 string within `maxBytes`.
-2. **Infra plans.** **Relay jobs** runs every 15 minutes and on dispatch. `scripts/plan-jobs.rb` takes a
+2. **Infra plans.** **Relay jobs** is scheduled every 15 minutes and runs on dispatch. GitHub runs
+   schedules best-effort, in practice often hours apart, so a request stays valid for 12 hours;
+   dispatching **Relay jobs** (with the requester repository) runs it at once. `scripts/plan-jobs.rb` takes a
    request only if the contract of `W` declares `J` with this requester, the arguments are exactly the
    declared ones with allowed values, the input fits, the deployment is on the default branch and at most
-   an hour old, and infra has not already recorded it in its own `jobs/<owner>-<repo>` environment. At
+   12 hours old, and infra has not already recorded it in its own `jobs/<owner>-<repo>` environment. At
    most five requests are planned per run, and they run one at a time. Anything else is ignored.
 3. **Infra runs it.** **Run job** first records the request as a deployment of its own, so it runs at
    most once. It then reads the input from the requester's deployment (whose payload cannot change)
@@ -57,12 +59,13 @@ the command line needs no quoting on the server. `scripts/validate-contracts.rb`
   read by anyone, such as counts.
 - It adds **no secret**: it uses the existing `SSH_*` credentials of the target server's GitHub
   Environment and the workflow's `GITHUB_TOKEN`. The command runs with the container's own environment.
-- It does not retry. A request whose run failed is settled `failure`; ask again with a new deployment,
-  and make the job idempotent if a repeat must not act twice.
+- It does not retry, and a request older than 12 hours is dropped. A request whose run failed is
+  settled `failure`; ask again with a new deployment, and make the job idempotent if a repeat must not
+  act twice.
 
 ## Onboarding a job
 
 1. Add the job to the workload contract and name the requester (a reviewed change here).
 2. Ship the command in the workload's image and deploy it.
 3. Add a requester workflow that creates the request deployment and reads the answer back as above.
-4. Wait for the next relay run, or dispatch **Relay jobs** with the requester repository.
+4. Wait for the next relay run (up to 12 hours), or dispatch **Relay jobs** with the requester repository.
