@@ -26,6 +26,8 @@ def in_copy(mutate = nil, opted_in: true)
   Dir.mktmpdir("prepare-env-secrets") do |dir|
     FileUtils.mkdir_p(File.join(dir, "scripts"))
     %w[validate-contracts.rb resolve-workload-target.rb].each { |name| FileUtils.cp(File.join(ROOT, "scripts", name), File.join(dir, "scripts", name)) }
+    # The validator loads scripts/lib/producer_jobs.rb.
+    FileUtils.cp_r(File.join(ROOT, "scripts", "lib"), File.join(dir, "scripts", "lib"))
     FileUtils.cp_r(File.join(ROOT, "contracts"), File.join(dir, "contracts"))
     # The resolver refuses a retired server's workloads; this copy runs as if they were live.
     Dir.glob(File.join(dir, "contracts", "servers", "*.yaml")).each do |server|

@@ -19,6 +19,8 @@ def validate(mutate)
   Dir.mktmpdir("envelope-contract") do |dir|
     FileUtils.mkdir_p(File.join(dir, "scripts"))
     FileUtils.cp(VALIDATOR, File.join(dir, "scripts", "validate-contracts.rb"))
+    # The validator loads scripts/lib/producer_jobs.rb.
+    FileUtils.cp_r(File.join(ROOT, "scripts", "lib"), File.join(dir, "scripts", "lib"))
     FileUtils.cp_r(File.join(ROOT, "contracts"), File.join(dir, "contracts"))
     path = File.join(dir, IDENTITY)
     original = File.read(path, encoding: "UTF-8")
