@@ -8,6 +8,15 @@ spec:
   # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
   diagnostics:
     logs: true
+  # Trading Lab may ask for a counts-only report of what the watcher saw, announced and delivered
+  # (Relay jobs, docs/producer-jobs.md). It prints no trader, owner, instrument or price.
+  jobs:
+    watch-report:
+      command: [bundle, exec, ruby, bin/trading-lab, watch-report]
+      arguments:
+        hours: ['24', '72', '168']
+      requesters:
+        - 0xda-market/trading-lab
   deployment: production
   network: nilx-candidate
   aliases:
