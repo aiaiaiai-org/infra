@@ -174,6 +174,8 @@ The selected ref is the infra ref for the 0x1/Market edge surfaces only. Prism w
 
 Producers can ask for a read-only, counts-only summary of their own workloads' logs through **Relay diagnostics**, with no credential for this repository ([docs/producer-diagnostics.md](docs/producer-diagnostics.md)).
 
+A repository named in a workload contract can ask infra to run one of the fixed commands that contract declares in its container, with its own input on stdin, through **Relay jobs** ([docs/producer-jobs.md](docs/producer-jobs.md)).
+
 
 ## Rollout dependency
 

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require "yaml"
+require_relative "lib/producer_jobs"
 
 ROOT = File.expand_path("..", __dir__)
 EDGE_GLOB = File.join(ROOT, "contracts", "edges", "*.yaml")
@@ -220,6 +221,18 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
       abort("#{path}: unknown diagnostics keys #{unknown.join(', ')}") unless unknown.empty?
       abort("#{path}: diagnostics.logs must be true") unless diagnostics["logs"] == true
       abort("#{path}: diagnostics need a container runtime") unless runtime["kind"].nil? || runtime["kind"] == "container"
+    end
+
+    # Jobs: fixed commands a named requester may ask infra to run in this workload's container
+    # (Relay jobs, docs/producer-jobs.md). Declaring one is a reviewed contract change.
+    jobs = spec["jobs"]
+    unless jobs.nil?
+      abort("#{path}: jobs must be a non-empty mapping") unless jobs.is_a?(Hash) && !jobs.empty?
+      abort("#{path}: jobs need a container runtime") unless runtime["kind"].nil? || runtime["kind"] == "container"
+      jobs.each do |job_name, job|
+        problems = ProducerJobs.errors(job_name, job)
+        abort("#{path}: #{problems.first}") unless problems.empty?
+      end
     end
 
     # Automatic delivery: infra deploys the producer's verified branch head on its own.

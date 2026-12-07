@@ -109,6 +109,9 @@ jobs:
       - name: Test producer diagnostics planner
         run: ruby scripts/test-plan-diagnostics.rb
 
+      - name: Test producer jobs planner
+        run: ruby scripts/test-plan-jobs.rb
+
       - name: Test product placement boundary
         run: ruby scripts/test-workload-placement-policy.rb
 

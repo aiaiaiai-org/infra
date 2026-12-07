@@ -1,0 +1,183 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# One requester request: record it, run the contract's command in the workload's container with the
+# request's input on stdin, settle the record. Relay jobs plans the inputs; nothing outside this
+# repository calls it.
+name: Run job
+
+on:
+  workflow_call:
+    inputs:
+      requester:
+        description: Requester repository (owner/name) that asked
+        required: true
+        type: string
+      request:
+        description: Id of the requester's request deployment
+        required: true
+        type: string
+      target:
+        description: Server contract name, which is also the GitHub Environment holding its SSH credentials
+        required: true
+        type: string
+      workload:
+        description: Workload (container) name whose contract declares the job
+        required: true
+        type: string
+      job:
+        description: Job name in that contract
+        required: true
+        type: string
+      argv:
+        description: Space-separated command words, built by the planner from the contract
+        required: true
+        type: string
+      input_sha256:
+        description: SHA-256 of the request's input, empty when the job reads none
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  record:
+    name: Record request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Create deployment record
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTER: ${{ inputs.requester }}
+          REQUEST: ${{ inputs.request }}
+          TARGET: ${{ inputs.target }}
+          WORKLOAD: ${{ inputs.workload }}
+          JOB: ${{ inputs.job }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$REQUESTER" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$REQUEST" =~ ^[0-9]{1,18}$ ]]
+          [[ "$TARGET" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "$WORKLOAD" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "$JOB" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]
+          slug="$(printf '%s' "$REQUESTER" | tr '/' '-' | tr '[:upper:]' '[:lower:]')"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Recorded before running, so a request runs at most once even if this run fails later.
+          jq -n --arg ref "$GITHUB_SHA" --arg environment "jobs/$slug" --arg run "$run_url" \
+            --arg requester "$REQUESTER" --arg target "$TARGET" --arg workload "$WORKLOAD" --arg job "$JOB" \
+            --argjson request "$REQUEST" \
+            '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
+              transient_environment: false, production_environment: false,
+              description: "Job \($workload)/\($job) requested by \($requester)",
+              payload: {requester: $requester, request: $request, target: $target, workload: $workload, job: $job, run: $run}}' \
+            > "$RUNNER_TEMP/deployment.json"
+          id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input "$RUNNER_TEMP/deployment.json" --jq .id)"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+            -f state=in_progress -f log_url="$run_url" > /dev/null
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: Run ${{ inputs.workload }}/${{ inputs.job }} on ${{ inputs.target }}
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.target }}
+    env:
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+      REQUESTER: ${{ inputs.requester }}
+      REQUEST: ${{ inputs.request }}
+      WORKLOAD: ${{ inputs.workload }}
+      JOB: ${{ inputs.job }}
+      ARGV: ${{ inputs.argv }}
+      INPUT_SHA256: ${{ inputs.input_sha256 }}
+    steps:
+      - name: Read the request's input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$REQUESTER" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$REQUEST" =~ ^[0-9]{1,18}$ ]]
+          [[ -z "$INPUT_SHA256" || "$INPUT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          # A deployment's payload cannot change, so this is the input the planner checked.
+          gh api "repos/$REQUESTER/deployments/$REQUEST" > "$RUNNER_TEMP/request.json"
+          ruby -rjson -e 'p = JSON.parse(File.read(ARGV[0]))["payload"]; File.binwrite(ARGV[1], p.is_a?(Hash) && p["input"].is_a?(String) ? p["input"] : "")' \
+            "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/input"
+          if [[ -z "$INPUT_SHA256" ]]; then
+            test ! -s "$RUNNER_TEMP/input"
+          else
+            [[ "$(sha256sum < "$RUNNER_TEMP/input" | cut -d' ' -f1)" == "$INPUT_SHA256" ]]
+          fi
+
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST" && test -n "$SSH_USER" && test -n "$SSH_PRIVATE_KEY"
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          install -m 0700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 0600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null
+          test -s "$HOME/.ssh/known_hosts"
+
+      - name: Run the contract's command in the container
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$WORKLOAD" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          read -r -a words <<< "$ARGV"
+          (( ${#words[@]} >= 1 ))
+          # The same plain words the contract validator allows: nothing for the server's shell to expand.
+          for word in "${words[@]}"; do [[ "$word" =~ ^[A-Za-z0-9_.:/=-]{1,128}$ ]]; done
+          [[ "${words[0]}" != -* ]]
+          stdin=/dev/null
+          [[ -n "$INPUT_SHA256" ]] && stdin="$RUNNER_TEMP/input"
+          set +e
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ServerAliveInterval=30 -i "$HOME/.ssh/id_ed25519" -p "$SSH_PORT" \
+            "$SSH_USER@$SSH_HOST" docker exec -i "$WORKLOAD" "${words[@]}" \
+            < "$stdin" > "$RUNNER_TEMP/stdout" 2> "$RUNNER_TEMP/stderr"
+          code=$?
+          set -e
+          # stdout is the job's public answer; stderr is never shown, only counted.
+          out="$(head -c 4096 "$RUNNER_TEMP/stdout")"
+          out="${out//'%'/%25}"; out="${out//$'\r'/%0D}"; out="${out//$'\n'/%0A}"
+          echo "::notice title=job request=$REQUEST exit=$code::$out"
+          {
+            echo "## Job $WORKLOAD/$JOB for request $REQUEST from $REQUESTER"
+            echo "exit: $code, stdout bytes: $(wc -c < "$RUNNER_TEMP/stdout"), stderr lines: $(wc -l < "$RUNNER_TEMP/stderr")"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+  settle:
+    name: Settle request record
+    needs: [record, run]
+    if: ${{ always() && needs.record.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set final deployment status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ needs.record.outputs.id }}
+          RUN_RESULT: ${{ needs.run.result }}
+        run: |
+          set -Eeuo pipefail
+          state=failure
+          [[ "$RUN_RESULT" == success ]] && state=success
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state="$state" -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          echo "Job request $DEPLOYMENT_ID: $state"
