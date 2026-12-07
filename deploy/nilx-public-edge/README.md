@@ -49,28 +49,32 @@ Do not invoke the existing multi-upstream `deploy.yml` against the
 nonexistent old server. Never delete the previous ingress container or
 its TLS volumes while this handover/rollback is needed.
 
-## Updating the Web candidate
+## Routing nilx.one to the delivered workloads
 
-The adoption pinned the candidate image it found. A newer nilx-one/web build
-reaches the public apex through **Update the public nilx.one Web candidate on
-edge-dev-1** (`deploy/nilx-web-candidate/update.sh`), manual dispatch from
-Infra `master`:
+The adoption routed the apex to a hand-pinned `nilxone-web-candidate`, so a
+build that Reconcile deliveries put on `nilxone-web` was not public.
+**Route nilx.one to the delivered workloads on edge-dev-1**
+(`route-workloads.sh`, manual dispatch from Infra `master`) replaces only the
+`nilx.one` block of the live ingress file with the one in this directory's
+`Caddyfile`: `/telegram/*` to `nilxone-telegram`, `/discord/*` to
+`nilxone-discord`, `/api/v1/*` to `nilxone-identity`, everything else to
+`nilxone-web` (the layout of `deploy/edge/Caddyfile`). Every other site in the
+file stays byte for byte.
 
-- **validate** (default): verify the attested image of nilx-one/web `master`,
-  start it beside the live candidate on the same networks with no published
-  port, wait for health, probe `/`, `/telegram/`, `/discord/` and the identity
-  route `/api/v1/auth/aiaiaiai/config`, remove it, and run the public smoke.
-  Nothing live changes.
-- **activate**: requires `ACTIVATE` and the `edge-dev-1` Environment. The
-  same proof, then the live candidate is renamed
-  `nilxone-web-candidate-previous` and stopped, and the new image starts under
-  the upstream name the ingress uses. Expect a few seconds of 502 on
-  `nilx.one`. A failure on the host restores the previous candidate at once;
-  a failed public smoke from the runner runs the rollback.
-- **rollback**: requires `ROLLBACK`. Restores
-  `nilxone-web-candidate-previous` and keeps the replaced one stopped as
-  `nilxone-web-candidate-failed-<time>`.
+- **validate** (default): every upstream runs on `nilx-candidate` and answers
+  `/health` from inside the ingress, Identity answers its config as JSON,
+  `nilxone-web` serves the basemap byte range (206), and the replaced file
+  validates with the running Caddy. Nothing live changes.
+- **activate**: requires `ACTIVATE` and the `edge-dev-1` Environment. Keeps
+  the live file as `ingress.previous.Caddyfile`, writes the new one into the
+  same inode and reloads Caddy (a refused reload changes nothing). Then the
+  client and its versioned script, `/telegram/`, `/discord/`, Identity
+  (`/api/v1/auth/aiaiaiai/config` as JSON and `/api/v1/session/activation`
+  as a 401 JSON) and the basemap range must answer through the ingress, or
+  the previous file is restored. A failed public smoke from the runner runs
+  `rollback`.
+- **rollback**: requires `ROLLBACK`. Restores the previous file and reloads.
 
-Only one previous candidate is kept: remove it after review before the next
-update. The script never publishes a port, removes a volume or touches the
-ingress container.
+From then on a delivered build is public as soon as Reconcile delivers it.
+`nilxone-web-candidate` keeps running, unrouted, as the rollback target;
+removing it and `deploy/nilx-web-candidate/` is a separate cleanup.
