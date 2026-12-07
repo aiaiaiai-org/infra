@@ -43,6 +43,17 @@ spec:
       - TELEGRAM_BOT_USERNAME
       - MARKET_API_URL
       - PUBLIC_URL
+  # Trading Lab asks for a rendered weekly digest to be sent (Relay jobs, docs/producer-jobs.md).
+  # The bot checks the intent's context, keeps receipts and prints counts only.
+  jobs:
+    weekly-digest:
+      command: [bin/send_weekly_digest_preview, --send]
+      arguments:
+        audience: [admins, brokers]
+      input:
+        maxBytes: 32768
+      requesters:
+        - 0xda-market/trading-lab
   # Infra automatically reconciles the latest attested production release.
   delivery:
     image: ghcr.io/0xda-market/telegram-bot-production
