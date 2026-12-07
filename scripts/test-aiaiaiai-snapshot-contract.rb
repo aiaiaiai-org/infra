@@ -20,7 +20,7 @@ check(!new_target.dig("spec", "workloads").include?("aiaiaiai-site"), "the legac
 
 ingress = File.read("deploy/nilx-public-edge/Caddyfile")
 check(ingress.match?(/^nilx\.one \{/), "existing nilx.one ingress removed")
-check(ingress.include?("reverse_proxy nilxone-web-candidate:1927"), "nilx.one upstream changed")
+check(ingress.include?("reverse_proxy nilxone-web:1927"), "nilx.one upstream changed")
 check(ingress.include?("aiaiaiai.org, beta.aiaiaiai.org"), "site hosts not on shared ingress")
 check(ingress.include?("reverse_proxy aiaiaiai-site-archive:1927"), "site upstream missing")
 

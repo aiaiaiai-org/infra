@@ -64,6 +64,8 @@ jobs:
         run: |
           bash -n deploy/nilx-public-edge/adopt.sh
           bash -n deploy/nilx-public-edge/public-smoke.sh
+          bash -n deploy/nilx-public-edge/route-workloads.sh
+          bash scripts/test-nilx-route-block.sh
 
       - name: Validate fresh 0x1 Identity bootstrap boundaries
         run: |
