@@ -57,6 +57,18 @@ abort("diagnose-workloads.yml: permissions must stay contents: read, deployments
   diagnose["permissions"] == { "contents" => "read", "deployments" => "write" }
 abort("diagnose-workloads.yml: collect must run in the target Environment") unless
   diagnose.dig("jobs", "collect", "environment", "name").to_s.include?("inputs.target")
+jobs_relay = triggers(workflow("relay-jobs.yml"))
+abort("relay-jobs.yml: must run on a schedule") unless jobs_relay.key?("schedule")
+abort("relay-jobs.yml: must allow workflow_dispatch") unless jobs_relay.key?("workflow_dispatch")
+check_call("relay-jobs.yml", "run", "run-job.yml")
+# Records only: no job may write contents, and the SSH step runs in the target's Environment.
+run_job = workflow("run-job.yml")
+abort("run-job.yml: permissions must stay contents: read, deployments: write") unless
+  run_job["permissions"] == { "contents" => "read", "deployments" => "write" }
+abort("run-job.yml: run must run in the target Environment") unless
+  run_job.dig("jobs", "run", "environment", "name").to_s.include?("inputs.target")
+abort("run-job.yml: run must follow the record, so a request runs at most once") unless
+  Array(run_job.dig("jobs", "run", "needs")).include?("record")
 telegram = triggers(workflow("deliver-telegram-runtime-edge-dev-1.yml"))
 abort("Telegram delivery must be manual only") if telegram.key?("schedule")
 pair = telegram.fetch("workflow_dispatch").fetch("inputs")
