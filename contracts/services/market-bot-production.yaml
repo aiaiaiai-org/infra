@@ -57,6 +57,13 @@ spec:
         maxBytes: 32768
       requesters:
         - 0xda-market/trading-lab
+    # The bot asks for a read-only count of what one Prism relay pass would meet: rows by kind, rows
+    # without a known broker, expired rows and Hub's answer to the one record an opening needs. It
+    # delivers and acknowledges nothing and prints no owner, trader, broker, message, id or error text.
+    relay-probe:
+      command: [bin/relay_probe]
+      requesters:
+        - 0xda-market/telegram-bot
   # Infra automatically reconciles the latest attested production release.
   delivery:
     image: ghcr.io/0xda-market/telegram-bot-production
