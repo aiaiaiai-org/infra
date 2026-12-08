@@ -54,6 +54,8 @@ public_routes_ok() {
   https --fail --output /dev/null https://nilx.one/telegram/ || return 1
   https --fail --output /dev/null https://nilx.one/discord/ || return 1
   https --fail https://nilx.one/api/v1/auth/aiaiaiai/config | grep -q '"enabled"' || return 1
+  # The Gateway health route answers only POST: 405 proves the login host, a 404 would be Identity.
+  [[ "$(https --output /dev/null --write-out '%{http_code}' https://nilx.one/api/v1/telegram/gateway/health)" == 405 ]] || return 1
   [[ "$(https --output /dev/null --write-out '%{http_code} %{content_type}' https://nilx.one/api/v1/session/activation)" =~ ^401\ application/json ]] || return 1
   [[ "$(https --output /dev/null --write-out '%{http_code}' --header 'Range: bytes=0-7' https://nilx.one/map/0.1.0/basemap.pmtiles)" == 206 ]] || return 1
 }
@@ -97,6 +99,15 @@ for workload in nilxone-web nilxone-identity nilxone-telegram nilxone-discord; d
   }
 done
 docker exec "$managed" wget -q -T 5 -O - http://nilxone-identity:1927/api/v1/auth/aiaiaiai/config | grep -q '"enabled"'
+# Telegram sign-in stays on the login host the Telegram runtime delivers.
+test "$(docker inspect -f '{{.State.Running}}' nilxone-telegram-login-host 2>/dev/null)" = true || {
+  echo 'nilxone-telegram-login-host is not running; deliver the Telegram runtime before the route' >&2
+  exit 1
+}
+test "$(docker inspect -f "{{if index .NetworkSettings.Networks \"$network\"}}yes{{end}}" nilxone-telegram-login-host)" = yes || {
+  echo "nilxone-telegram-login-host is not on $network" >&2
+  exit 1
+}
 # BusyBox wget can exit nonzero on a 206; the status line is the proof.
 map="$(docker exec "$managed" wget -S --spider -T 5 --header 'Range: bytes=0-7' \
   http://nilxone-web:1927/map/0.1.0/basemap.pmtiles 2>&1)" || true

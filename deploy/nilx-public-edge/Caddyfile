@@ -1,7 +1,8 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
 # The apex routes to the workloads Reconcile deliveries keeps current, on the
-# nilx-candidate network: the clients, and the Identity Service under /api/v1/.
+# nilx-candidate network: the clients, the Telegram login host for its routes,
+# and the Identity Service for the rest of /api/v1/.
 # The same layout as deploy/edge/Caddyfile. `route-workloads.sh` replaces only
 # this block in the live file; every other site there stays byte for byte.
 nilx.one {
@@ -31,12 +32,20 @@ nilx.one {
         }
     }
 
+    # Telegram sign-in and the Bot Gateway belong to the Telegram login host,
+    # the rest of /api/v1/ to Identity. `route` keeps this order literal.
+    # deploy/telegram-runtime/upgrade.sh extends the matcher line in place.
+    @telegram_login path /api/v1/telegram/login/start /api/v1/telegram/login/confirm /api/v1/telegram/login/callback /api/v1/telegram/login/progress /api/v1/telegram/profile /api/v1/telegram/location /api/v1/telegram/activation /api/v1/telegram/activation/answer /api/v1/telegram/notifications/pull /api/v1/telegram/notifications/ack /api/v1/telegram/admin/delivery/pull /api/v1/telegram/admin/delivery/ack /api/v1/telegram/admin/decide /api/v1/telegram/gateway/health /api/v1/telegram/speech/pull /api/v1/telegram/speech/ack
+
     handle /api/v1/* {
-        reverse_proxy nilxone-identity:1927 {
-            health_uri /health
-            health_interval 30s
-            health_timeout 5s
-            lb_try_duration 5s
+        route {
+            reverse_proxy @telegram_login nilxone-telegram-login-host:1927
+            reverse_proxy nilxone-identity:1927 {
+                health_uri /health
+                health_interval 30s
+                health_timeout 5s
+                lb_try_duration 5s
+            }
         }
     }
 
