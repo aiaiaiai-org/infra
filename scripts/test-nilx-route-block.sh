@@ -26,11 +26,25 @@ done
 grep -Fq 'nilxone-web-candidate' "$new_block" && fail "the reviewed block still routes the candidate"
 grep -Fq 'handle /api/v1/* {' "$new_block" || fail "Identity is not under /api/v1/"
 
+# The Telegram runtime upgrade owns the login host routes inside this block:
+# exactly one matcher line holding every route it needs, proxied to the host.
+upgrade="$root/deploy/telegram-runtime/upgrade.sh"
+matchers="$(grep -Ec '^[[:space:]]+@telegram_login path ' "$new_block")"
+[[ "$matchers" == 1 ]] || fail "the reviewed block needs exactly one @telegram_login matcher"
+[[ "$(grep -Ec '^[[:space:]]+reverse_proxy @telegram_login nilxone-telegram-login-host:1927$' "$new_block")" == 1 ]] ||
+  fail "the reviewed block does not proxy @telegram_login to the login host"
+routes=" $(grep -E '^[[:space:]]+@telegram_login path ' "$new_block" | sed -E 's/^[[:space:]]+@telegram_login path //') "
+needed="/api/v1/telegram/login/start /api/v1/telegram/login/confirm /api/v1/telegram/login/callback $(sed -nE 's/^  local added="([^"]+)"$/\1/p' "$upgrade")"
+[[ "$(wc -w <<<"$needed")" -gt 3 ]] || fail "could not read the routes upgrade.sh adds"
+for path in $needed; do
+  [[ "$routes" == *" $path "* ]] || fail "the reviewed block drops the Telegram route $path"
+done
+
 # What is live: the adopted interim block, then sites appended by other scripts.
 live="$tmp/live"
 {
   printf '# © 2026 aiaiaiai · aiaiaiai.org\n\n# Interim apex only: no Identity, Market or wildcard claim.\n'
-  printf 'nilx.one {\n    encode zstd gzip\n    reverse_proxy nilxone-web-candidate:1927\n}\n\n'
+  printf 'nilx.one {\n    @telegram_login path /api/v1/telegram/login/start /api/v1/telegram/login/confirm /api/v1/telegram/login/callback\n    reverse_proxy @telegram_login nilxone-telegram-login-host:1927\n    encode zstd gzip\n    reverse_proxy nilxone-web-candidate:1927\n}\n\n'
   printf 'aiaiaiai.org, beta.aiaiaiai.org {\n    reverse_proxy aiaiaiai-site-archive:1927 {\n        health_uri /healthz\n    }\n}\n\n'
   cat "$root/deploy/aiaiaiai-edge-dev-1/api.Caddyfile"
   printf '\nafter.example.test {\n\trespond "after" 200\n}\n'
