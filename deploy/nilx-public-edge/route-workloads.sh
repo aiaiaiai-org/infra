@@ -54,8 +54,8 @@ public_routes_ok() {
   https --fail --output /dev/null https://nilx.one/telegram/ || return 1
   https --fail --output /dev/null https://nilx.one/discord/ || return 1
   https --fail https://nilx.one/api/v1/auth/aiaiaiai/config | grep -q '"enabled"' || return 1
-  # The Gateway health route answers only POST: 405 proves the login host, a 404 would be Identity.
-  [[ "$(https --output /dev/null --write-out '%{http_code}' https://nilx.one/api/v1/telegram/gateway/health)" == 405 ]] || return 1
+  # The login host refuses an unsigned Gateway call with 401 JSON; Identity has no such route (404).
+  [[ "$(https --output /dev/null --write-out '%{http_code} %{content_type}' https://nilx.one/api/v1/telegram/gateway/health)" =~ ^401\ application/json ]] || return 1
   [[ "$(https --output /dev/null --write-out '%{http_code} %{content_type}' https://nilx.one/api/v1/session/activation)" =~ ^401\ application/json ]] || return 1
   [[ "$(https --output /dev/null --write-out '%{http_code}' --header 'Range: bytes=0-7' https://nilx.one/map/0.1.0/basemap.pmtiles)" == 206 ]] || return 1
 }
