@@ -172,6 +172,10 @@ The deployment workflow uses `1927` when `SSH_PORT` is not set. A dedicated test
 
 The selected ref is the infra ref for the 0x1/Market edge surfaces only. Prism workloads are container workloads on `edge-prod-2`, delivered by this repository from their attested images ([docs/automatic-delivery.md](docs/automatic-delivery.md)). The edge deployment workflow cannot deploy Prism to `edge-prod-1`.
 
+Producers can ask for a read-only, counts-only summary of their own workloads' logs through **Relay diagnostics**, with no credential for this repository ([docs/producer-diagnostics.md](docs/producer-diagnostics.md)).
+
+A repository named in a workload contract can ask infra to run one of the fixed commands that contract declares in its container, with its own input on stdin, through **Relay jobs** ([docs/producer-jobs.md](docs/producer-jobs.md)).
+
 
 ## Rollout dependency
 
@@ -213,7 +217,7 @@ The credential a product repository needs to hold is therefore narrowed to whate
 
 ## GitHub relay
 
-GitHub events (new issues, assignees, close/reopen, and GitHub Projects status changes) reach Discord and Telegram through a Cloudflare Worker rather than the edge: `projects_v2_item` events exist only on organization webhooks and can't trigger Actions. `RELAY_ROUTES` maps a source, an organization or a single `owner/repo`, to its destinations. The Worker lives in [`deploy/github-relay/`](deploy/github-relay/README.md), its secrets in the `github-relay` GitHub Environment, and `deploy-github-relay.yml` deploys it.
+GitHub events (new issues, assignees, close/reopen, and GitHub Projects status changes) reach Discord and Telegram through a Cloudflare Worker rather than the edge: `projects_v2_item` events exist only on organization webhooks and can't trigger Actions. `RELAY_ROUTES` maps a source, an organization or a single `owner/repo`, to its destinations. The Worker lives in [`deploy/github-relay/`](deploy/github-relay/README.md), its secrets in the `github-relay` GitHub Environment, and it is deployed with `wrangler` (see its README).
 
 ## Repository layout
 
@@ -246,8 +250,6 @@ GitHub events (new issues, assignees, close/reopen, and GitHub Projects status c
 │   └── workload-secret-env.rb
 └── .github/workflows/
     ├── ci.yml
-    ├── deploy-aiaiaiai-edge.yml
-    ├── deploy-github-relay.yml
     ├── deploy-market.yml
     ├── deploy-nilx-web.yml
     ├── deploy-prism.yml

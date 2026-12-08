@@ -4,6 +4,13 @@ name: Restore 0x1 map data on edge-dev-1
 
 on:
   workflow_dispatch:
+    inputs:
+      container:
+        description: The Web container whose read-only map-data volume to fill
+        required: true
+        type: choice
+        default: nilxone-web-candidate
+        options: [nilxone-web-candidate, nilxone-web]
 
 permissions:
   contents: read
@@ -59,13 +66,15 @@ jobs:
 
       - name: Resolve the mounted map volume and Web release
         id: web
+        env:
+          WEB_CONTAINER: ${{ inputs.container }}
         run: |
           set -Eeuo pipefail
-          mount_info="$(ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map bash -s <<'REMOTE'
+          case "$WEB_CONTAINER" in nilxone-web-candidate|nilxone-web) ;; *) exit 1 ;; esac
+          mount_info="$(ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map "web='$WEB_CONTAINER' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           test "$(hostname)" = edge-dev-1
           test "$(id -un)" = deploy
-          web=nilxone-web-candidate
           if [[ "$(docker inspect --format '{{.State.Running}}' "$web")" != true ]]; then
             echo "Web container $web is not running" >&2
             exit 1
@@ -105,26 +114,38 @@ jobs:
           MAP_DATA_VOLUME: ${{ steps.web.outputs.volume }}
         run: |
           set -Eeuo pipefail
-          ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map bash -s -- "$MAP_DATA_VOLUME" <<'REMOTE'
+          catalog="$(curl --fail --silent --show-error --location --connect-timeout 10 --max-time 60 https://build-metadata.protomaps.dev/builds.json)"
+          candidates="$(jq -er '[.[] | select((.version | type) == "string" and (.version | startswith("4."))) | .key | select(test("^[0-9]{8}[.]pmtiles$"))] | unique | reverse | .[:20] | .[]' <<< "$catalog")"
+          mapfile -t builds <<< "$candidates"
+          ssh -T -F "$RUNNER_TEMP/nilx-map-ssh/config" nilx-map bash -s -- "$MAP_DATA_VOLUME" "${builds[@]}" <<'REMOTE'
           set -Eeuo pipefail
           volume="$1"
+          shift
           docker volume inspect "$volume" >/dev/null
-          pmtiles=ghcr.io/protomaps/go-pmtiles:v1.31.2
+          pmtiles=docker.io/protomaps/go-pmtiles:v1.31.2
           bbox=29.75,49.95,31.35,51.15
 
           if docker run --rm -v "$volume:/data:ro" alpine:3.22 test -s /data/basemap.pmtiles; then
             echo "Basemap already present in $volume"
           else
             build_url=
-            for offset in 0 1 2 3 4 5 6 7; do
-              date="$(date -u -d "-$offset day" +%Y%m%d)"
-              candidate="https://build.protomaps.com/$date.pmtiles"
-              if docker run --rm "$pmtiles" show "$candidate" >/dev/null 2>&1; then
+            if ! docker pull "$pmtiles"; then
+              echo "Docker Hub pull failed; trying the same official release on GHCR" >&2
+              pmtiles=ghcr.io/protomaps/go-pmtiles:v1.31.2
+              docker pull "$pmtiles"
+            fi
+            for key in "$@"; do
+              [[ "$key" =~ ^[0-9]{8}\.pmtiles$ ]] || exit 2
+              candidate="https://build.protomaps.com/$key"
+              echo "Checking published Protomaps build: $candidate"
+              if docker run --rm "$pmtiles" show "$candidate"; then
                 build_url="$candidate"
                 break
               fi
+              echo "PMTiles CLI failed for $candidate" >&2
             done
-            test -n "$build_url" || { echo 'No usable Protomaps build in the last 8 UTC days' >&2; exit 1; }
+            test -n "$build_url" || { echo "No usable compatible archive among the published Protomaps builds" >&2; exit 1; }
+            echo "Selected archive: $build_url"
             temporary="/data/basemap.pmtiles.tmp.$$"
             trap 'docker run --rm -v "$volume:/data" alpine:3.22 rm -f "$temporary"' EXIT
             docker run --rm -v "$volume:/data" "$pmtiles" extract "$build_url" "$temporary" --bbox="$bbox"

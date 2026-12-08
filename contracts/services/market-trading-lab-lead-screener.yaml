@@ -5,6 +5,9 @@ metadata:
   name: market-trading-lab-lead-screener
   owner: 0xda-market/trading-lab
 spec:
+  # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
+  diagnostics:
+    logs: true
   deployment: production
   network: nilx-candidate
   aliases:

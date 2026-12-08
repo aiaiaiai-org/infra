@@ -1,9 +1,53 @@
 # © 2026 aiaiaiai · aiaiaiai.org
 
-# Interim apex only: no Identity, Market or wildcard claim.
+# The apex routes to the workloads Reconcile deliveries keeps current, on the
+# nilx-candidate network: the clients, and the Identity Service under /api/v1/.
+# The same layout as deploy/edge/Caddyfile. `route-workloads.sh` replaces only
+# this block in the live file; every other site there stays byte for byte.
 nilx.one {
     encode zstd gzip
-    reverse_proxy nilxone-web-candidate:1927
+
+    @telegram_root path /telegram
+    redir @telegram_root /telegram/ 308
+
+    @discord_root path /discord
+    redir @discord_root /discord/ 308
+
+    handle_path /telegram/* {
+        reverse_proxy nilxone-telegram:1927 {
+            health_uri /health
+            health_interval 30s
+            health_timeout 5s
+            lb_try_duration 5s
+        }
+    }
+
+    handle_path /discord/* {
+        reverse_proxy nilxone-discord:1927 {
+            health_uri /health
+            health_interval 30s
+            health_timeout 5s
+            lb_try_duration 5s
+        }
+    }
+
+    handle /api/v1/* {
+        reverse_proxy nilxone-identity:1927 {
+            health_uri /health
+            health_interval 30s
+            health_timeout 5s
+            lb_try_duration 5s
+        }
+    }
+
+    handle {
+        reverse_proxy nilxone-web:1927 {
+            health_uri /health
+            health_interval 30s
+            health_timeout 5s
+            lb_try_duration 5s
+        }
+    }
 }
 
 # aiaiaiai.org is a separate static snapshot service on the same private Docker

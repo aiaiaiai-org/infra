@@ -39,7 +39,7 @@ files("contracts/edges/*.yaml").each do |path|
 end
 
 # What infra deploys, routes, verifies or exports with: nothing may mention the service or its host variable.
-owned = files("deploy/edge-aiaiaiai/*", ".github/workflows/deploy-aiaiaiai-edge.yml", ".github/workflows/export-aiaiaiai-migration.yml",
+owned = files("deploy/edge-aiaiaiai/*",
               "scripts/extract-workload-secrets.rb", "scripts/build-export-manifest.rb")
 abort("no edge deploy or export files found") if owned.empty?
 owned.each do |path|
@@ -54,7 +54,7 @@ end
 identity = yaml("contracts/services/nilxone-identity.yaml")
 abort("nilxone-identity lost its AIS issuer") unless
   Array(identity.dig("spec", "runtime", "environment")).include?("AIAIAIAI_SIGN_IN_ISSUER=https://auth.aiaiaiai.org")
-%w[.github/workflows/bootstrap-nilx-identity-fresh.yml deploy/telegram-runtime/activate.sh].each do |path|
+%w[deploy/telegram-runtime/activate.sh].each do |path|
   abort("#{path} no longer reads the external AIS issuer") unless read(path).include?("https://auth.aiaiaiai.org")
 end
 

@@ -26,6 +26,8 @@ def verify(expect_success, expected_error = nil)
     FileUtils.cp_r(File.join(ROOT, "contracts"), root)
     FileUtils.mkdir_p(File.join(root, "scripts"))
     FileUtils.cp(File.join(ROOT, "scripts", "validate-contracts.rb"), File.join(root, "scripts"))
+    # The validator loads scripts/lib/producer_jobs.rb.
+    FileUtils.cp_r(File.join(ROOT, "scripts", "lib"), File.join(root, "scripts", "lib"))
 
     contract_path = File.join(root, SERVER)
     contract = Marshal.load(Marshal.dump(FIXTURE))

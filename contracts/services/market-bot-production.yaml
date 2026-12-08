@@ -5,6 +5,9 @@ metadata:
   name: market-bot-production
   owner: 0xda-market/telegram-bot
 spec:
+  # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
+  diagnostics:
+    logs: true
   deployment: production
   network: nilx-candidate
   aliases:
@@ -43,6 +46,24 @@ spec:
       - TELEGRAM_BOT_USERNAME
       - MARKET_API_URL
       - PUBLIC_URL
+  # Trading Lab asks for a rendered weekly digest to be sent (Relay jobs, docs/producer-jobs.md).
+  # The bot checks the intent's context, keeps receipts and prints counts only.
+  jobs:
+    weekly-digest:
+      command: [bin/send_weekly_digest_preview, --send]
+      arguments:
+        audience: [admins, brokers]
+      input:
+        maxBytes: 32768
+      requesters:
+        - 0xda-market/trading-lab
+    # The bot asks for a read-only count of what one Prism relay pass would meet: rows by kind, rows
+    # without a known broker, expired rows and Hub's answer to the one record an opening needs. It
+    # delivers and acknowledges nothing and prints no owner, trader, broker, message, id or error text.
+    relay-probe:
+      command: [bin/relay_probe]
+      requesters:
+        - 0xda-market/telegram-bot
   # Infra automatically reconciles the latest attested production release.
   delivery:
     image: ghcr.io/0xda-market/telegram-bot-production

@@ -14,6 +14,8 @@ def reject_cross_edge_placement(workload, source, destination, expected_target)
     FileUtils.cp_r(File.join(ROOT, "contracts"), root)
     FileUtils.mkdir_p(File.join(root, "scripts"))
     FileUtils.cp(File.join(ROOT, "scripts", "validate-contracts.rb"), File.join(root, "scripts"))
+    # The validator loads scripts/lib/producer_jobs.rb.
+    FileUtils.cp_r(File.join(ROOT, "scripts", "lib"), File.join(root, "scripts", "lib"))
 
     source_path = File.join(root, "contracts", "servers", "#{source}.yaml")
     destination_path = File.join(root, "contracts", "servers", "#{destination}.yaml")

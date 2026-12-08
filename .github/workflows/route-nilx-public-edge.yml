@@ -1,0 +1,155 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+name: Route nilx.one to the delivered workloads on edge-dev-1
+
+# The public nilx.one ingress served a hand-pinned `nilxone-web-candidate`.
+# This points its nilx.one block at the workloads Reconcile deliveries keeps
+# current, so a delivered build is public without another step. validate
+# changes nothing. activate and rollback each need their confirmation word and
+# the edge-dev-1 Environment's protection.
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Validate, explicitly activate, or restore the previous nilx.one route
+        required: true
+        type: choice
+        default: validate
+        options: [validate, activate, rollback]
+      confirmation:
+        description: Type ACTIVATE or ROLLBACK for the selected action
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nilx-public-ingress-edge-dev-1
+  cancel-in-progress: false
+
+jobs:
+  route:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: edge-dev-1
+      deployment: ${{ inputs.operation != 'validate' }}
+    env:
+      OPERATION: ${{ inputs.operation }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+    steps:
+      - name: Verify operator intent and pinned target
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/nilx-route-ssh"
+          case "$OPERATION" in
+            validate) test -z "$CONFIRMATION" ;;
+            activate) test "$CONFIRMATION" = ACTIVATE ;;
+            rollback) test "$CONFIRMATION" = ROLLBACK ;;
+            *) exit 1 ;;
+          esac
+          test "$SSH_HOST" = 158.220.74.54
+          test "$SSH_USER" = deploy
+          test -n "$SSH_PRIVATE_KEY"
+          [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          (( SSH_PORT >= 1 && SSH_PORT <= 65535 ))
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate script syntax and the block replacement
+        run: |
+          bash -n deploy/nilx-public-edge/route-workloads.sh
+          bash -n deploy/nilx-public-edge/public-smoke.sh
+          bash scripts/test-nilx-route-block.sh
+
+      - name: Configure pinned SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/nilx-route-ssh"
+          install -d -m 0700 "$SSH_DIR"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$SSH_DIR/id_ed25519"
+          chmod 600 "$SSH_DIR/id_ed25519"
+          ssh-keygen -y -P '' -f "$SSH_DIR/id_ed25519" >/dev/null
+          if [[ "$SSH_PORT" == 22 ]]; then label="$SSH_HOST"; else label="[$SSH_HOST]:$SSH_PORT"; fi
+          printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$SSH_DIR/known_hosts"
+          chmod 600 "$SSH_DIR/known_hosts"
+
+      - name: Stage the reviewed route and script
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/nilx-route-ssh"
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519")
+          dir='.local/share/aiaiaiai-infra/nilx-workload-route'
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "install -d -m 0700 '$dir'"
+          scp -q "${opts[@]}" -P "$SSH_PORT" \
+            deploy/nilx-public-edge/Caddyfile deploy/nilx-public-edge/route-workloads.sh \
+            "$SSH_USER@$SSH_HOST:$dir/"
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "chmod 700 '$dir/route-workloads.sh'"
+
+      - name: Run guarded route change
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/nilx-route-ssh"
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "bash '.local/share/aiaiaiai-infra/nilx-workload-route/route-workloads.sh' '$OPERATION'"
+
+      - name: Verify external public HTTPS and JavaScript
+        if: inputs.operation != 'activate'
+        run: bash deploy/nilx-public-edge/public-smoke.sh
+
+      - name: Verify external public HTTPS, JavaScript and Identity, or restore the previous route
+        if: inputs.operation == 'activate'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/nilx-route-ssh"
+          identity_ok() {
+            curl --fail --silent --show-error --max-time 20 https://nilx.one/api/v1/auth/aiaiaiai/config | grep -q '"enabled"' &&
+              [[ "$(curl --silent --output /dev/null --max-time 20 --write-out '%{http_code} %{content_type}' https://nilx.one/api/v1/session/activation)" =~ ^401\ application/json ]]
+          }
+          if bash deploy/nilx-public-edge/public-smoke.sh && identity_ok; then
+            echo 'nilx.one serves the delivered workloads publicly.'
+            exit 0
+          fi
+          echo '::error::Public smoke failed after the route change; restoring the previous route.' >&2
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519" \
+            -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "bash '.local/share/aiaiaiai-infra/nilx-workload-route/route-workloads.sh' rollback" || {
+              echo '::error::Automated rollback failed; run this workflow with rollback.' >&2
+              exit 1
+            }
+          echo '::error::Previous route restored following failed external smoke.' >&2
+          exit 1
+
+      - name: Remove ephemeral SSH key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/nilx-route-ssh"

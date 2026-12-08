@@ -1,0 +1,69 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# Pull-based relay: a requester asks for a job its workload contract declares by creating a
+# deployment in its own repository; infra finds the request, runs the contract's fixed command in the
+# workload's container over SSH and publishes the exit code and stdout the requester reads back. The
+# requester holds no credential for infra and infra names no requester; see docs/producer-jobs.md.
+name: Relay jobs
+
+on:
+  schedule:
+    # Every 15 minutes, off the other relays' minutes. Best-effort, like any schedule.
+    - cron: '2,17,32,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      requester:
+        description: 'Only this requester repository (default: every one a contract names)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: relay-jobs
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      requests: ${{ steps.plan.outputs.requests }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Plan from contracts and requester deployments
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTER: ${{ inputs.requester }}
+        run: |
+          set -Eeuo pipefail
+          args=()
+          if [[ -n "$REQUESTER" ]]; then args+=(--requester "$REQUESTER"); fi
+          ruby scripts/plan-jobs.rb "${args[@]}"
+
+  run:
+    name: Run ${{ matrix.request.workload }}/${{ matrix.request.job }} for ${{ matrix.request.requester }} request ${{ matrix.request.request }}
+    needs: plan
+    if: ${{ needs.plan.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      # One at a time: jobs may talk to the same outside services.
+      max-parallel: 1
+      matrix:
+        request: ${{ fromJSON(needs.plan.outputs.requests) }}
+    uses: ./.github/workflows/run-job.yml
+    with:
+      requester: ${{ matrix.request.requester }}
+      request: ${{ format('{0}', matrix.request.request) }}
+      target: ${{ matrix.request.target }}
+      workload: ${{ matrix.request.workload }}
+      job: ${{ matrix.request.job }}
+      argv: ${{ join(matrix.request.argv, ' ') }}
+      input_sha256: ${{ matrix.request.input_sha256 }}
+    secrets: inherit
