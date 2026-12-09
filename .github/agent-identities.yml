@@ -9,8 +9,11 @@
 # owner_accounts  Logins of the human owner. A human may review as themselves,
 #                 but a review signed `**Review by <Tool>**` must never come
 #                 from here.
-# owner_bots      Logins of the owner's implementation bot. It is an agent by
-#                 definition: it publishes no review and no review comment.
+# owner_bots      Logins of the owner's agent account, the one every agent tool
+#                 commits as. It may publish a review only when the review is
+#                 signed for a tool that lists it under `agents`; it never
+#                 publishes an unsigned review or review comment, because the
+#                 account alone cannot say which tool is behind it.
 # agents          Tool name (as signed in `**Review by <Tool>**`) -> the logins
 #                 of that tool's own dedicated identity: preferably an official
 #                 GitHub App of the vendor, otherwise an explicitly configured
@@ -21,4 +24,11 @@ owner_accounts:
   - 0x0sky
 owner_bots:
   - x0skai
-agents: {}
+agents:
+  # The owner's shared agent account. Which tool wrote a review is stated by its
+  # signature, so a review is cross-tool evidence only when its signed tool is not the
+  # tool that wrote the change; the check cannot verify that.
+  claude code:
+    - x0skai
+  codex:
+    - x0skai

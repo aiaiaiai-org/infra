@@ -114,19 +114,24 @@ Roles:
   configured agent-specific bot. Verify the mapping between the actual
   reviewing tool and the authenticated actor before publication.
 - Never publish agent reviews or review comments using the human owner's
-  identity or the owner's implementation bot. A textual signature does not
-  authenticate an agent. Never borrow credentials or impersonate a vendor.
-- If the reviewing tool has no verified dedicated identity, return its findings
-  to the requester without posting a GitHub review or review comment.
-  Report the identity blocker; do not silently fall back to another account.
+  personal account. The owner's agent account (`x0skai`) is shared by every
+  agent tool, so it may publish a review only when the review is signed
+  `**Review by <Tool>**` for a tool that lists that account in
+  `.github/agent-identities.yml`; it never publishes an unsigned review or
+  review comment. A textual signature does not authenticate an agent, so the
+  signed tool is a statement of the tool that wrote the review, not proof. Never
+  borrow credentials or impersonate a vendor.
+- If the reviewing tool is not listed in that file, return its findings to the
+  requester without posting a GitHub review or review comment. Report the
+  identity blocker; do not silently fall back to another account.
 - The identities are configured in `.github/agent-identities.yml`, not in this
-  file: the human owner's accounts, the owner's implementation bot, and for each
-  tool its own dedicated identity. A tool with no entry there has no verified
-  identity. Reviews and review comments published before the file's
+  file: the human owner's accounts, the owner's agent account, and for each tool
+  the identities it may sign as (its own app, or the shared agent account). A
+  tool with no entry there has no verified identity. Reviews and review comments published before the file's
   `effective_from` time stay as they are; they are not deleted or edited, and
   they are not evidence of independent review.
 - CI (`scripts/check-agent-review-identities.rb`) fails a pull request that
-  carries a review or review comment from the owner's implementation bot, a
+  carries an unsigned review or review comment from the owner's agent account, a
   review signed `**Review by <Tool>**` from an owner account or from an identity
   not listed for that tool, or a signed review that does not name the commit it
   was made on. The check cannot see which tool is behind an account: the

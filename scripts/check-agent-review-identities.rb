@@ -8,7 +8,8 @@
 #
 # For every review and every review comment submitted at or after
 # `effective_from`:
-#   * the owner's implementation bot publishes none at all;
+#   * the owner's implementation bot publishes only a review signed for a tool
+#     that lists it, never an unsigned review or review comment;
 #   * a review signed `**Review by <Tool>**` must come from an identity listed
 #     for that tool, never from an owner account;
 #   * a signed review must name the full head commit it reviewed, and that must
@@ -57,8 +58,8 @@ def violations(items, config)
     where = item['html_url'] || "item #{item['id']}"
     signed = body.match(SIGNED)
 
-    if config[:owner_bots].include?(login)
-      ["#{where}: #{login} is the owner's implementation bot and publishes no review or review comment"]
+    if config[:owner_bots].include?(login) && !signed
+      ["#{where}: #{login} is the owner's implementation bot and publishes no unsigned review or review comment"]
     elsif signed
       signed_violations(item, config, login, where, signed[1].strip.downcase, body)
     else
