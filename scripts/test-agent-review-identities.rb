@@ -15,7 +15,7 @@ POLICY = {
   effective_from: Time.iso8601('2026-11-28T13:00:00Z'),
   owner_accounts: ['0x0sky'],
   owner_bots: ['x0skai'],
-  agents: { 'claude code' => ['claude-app[bot]'], 'codex' => ['codex-app[bot]'] }
+  agents: { 'claude code' => ['claude-app[bot]'], 'codex' => ['codex-app[bot]', 'x0skai'] }
 }.freeze
 
 def review(login, body, at: AFTER, commit: HEAD)
@@ -39,16 +39,18 @@ end
 shipped = load_config(CONFIG_FILE)
 check 'shipped file has an effective time', shipped[:effective_from].is_a?(Time)
 check 'the owner bot is listed', shipped[:owner_bots].include?('x0skai')
-check 'no agent identity is configured yet', shipped[:agents].empty?
+check 'the shared agent account signs for both tools', %w[claude\ code codex].all? { |tool| shipped[:agents].fetch(tool).include?('x0skai') }
 
 # A dedicated identity may publish a signed review of the head it names.
 check 'dedicated identity is accepted', count([review('claude-app[bot]', signed('Claude Code'))]).zero?
 check 'tool names are matched without case', count([review('claude-app[bot]', signed('claude code'))]).zero?
 
-# The owner's implementation bot publishes nothing, signed or not.
-check 'owner bot signed', count([review('x0skai', signed('Claude Code'))]) == 1
+# The owner's agent account publishes only a review signed for a tool that lists it.
+check 'owner bot signed for a listed tool', count([review('x0skai', signed('Codex'))]).zero?
+check 'owner bot signed for an unlisted tool', count([review('x0skai', signed('Claude Code'))]) == 1
 check 'owner bot unsigned', count([review('x0skai', 'Looks fine.')]) == 1
 check 'owner bot inline comment', count([review('X0skai', '')]) == 1
+check 'owner bot signed without a commit', count([review('x0skai', "**Review by Codex**\n\nOK.")]) == 1
 
 # A signed review must not come from the human owner's account, but a human's own review may.
 check 'owner account signed', count([review('0x0sky', signed('Codex'))]) == 1
