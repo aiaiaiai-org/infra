@@ -25,6 +25,13 @@ spec:
       # alone, so reaching it needs no credential. Without a running state service the hub's records routes
       # answer 503 and everything else works.
       - PRISM_STATE_SOCKET=/run/prism-state/state.sock
+      # A second listener that serves only the position feed, with no credential. Containers publish no
+      # port: the edge routes to 1927 alone, so this one is reachable only from workloads on this
+      # network (market-trading-lab-lead-watcher reads it). It must differ from the contract port.
+      - PRISM_INTERNAL_FEED_PORT=1928
+      # The active trader codes the position scheduler polls: public codes only, no credential, read
+      # from the private network. An address, not a secret.
+      - PRISM_TARGETS_URL=http://market-trading-lab:1927/v1/watch/prism-targets
     secrets:
       - PGPASSWORD=PRISM_POSTGRES_PASSWORD
       - SECRET_KEY_BASE=PRISM_HUB_SECRET_KEY_BASE
