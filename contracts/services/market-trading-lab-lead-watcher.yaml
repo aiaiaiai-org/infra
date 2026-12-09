@@ -42,6 +42,9 @@ spec:
     # 2026-11-30: replayed as a follower would copy them, each lost money.
     environment:
       - TRADING_LAB_WATCH_LEADERS=757CC8A7D7FAC010
+      # Cutover HOLD: enabling this replaces legacy polling. First verify the Hub scheduler,
+      # full research target coverage, quote capture, watch health and notification lifecycle.
+      # TRADING_LAB_PRISM_POSITION_FEED_URL=http://prism-hub:1928/api/v1/position-events
     # Its only credential is Market's database URL, taken from Core's envelope. It holds no
     # service token and no exchange key. Exactly one instance may run: event ids are not commit order.
     secretsFrom: market-api-production

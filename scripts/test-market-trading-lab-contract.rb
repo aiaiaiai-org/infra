@@ -143,7 +143,19 @@ abort "watcher needs exactly one list of watched traders" unless watch_list.size
 codes = watch_list.first.delete_prefix("TRADING_LAB_WATCH_LEADERS=").split(",", -1)
 abort "watcher list must be empty or contain 1 to 50 distinct OKX unique codes" unless
   (0..50).cover?(codes.size) && codes.uniq.size == codes.size && codes.all? { |code| code.match?(/\A(?:[0-9A-Za-z]{16}|[0-9]{18})\z/) }
-abort "watcher must carry no other environment" unless wat.dig("runtime", "environment").size == 1
+# The only other variable the watcher may carry is Hub's private feed, at one exact address, and only
+# while Hub is configured to serve it and to poll the traders Market names.
+feed_url = "TRADING_LAB_PRISM_POSITION_FEED_URL=http://prism-hub:1928/api/v1/position-events"
+watcher_env_entries = wat.dig("runtime", "environment")
+abort "watcher environment may hold only the trader list and the exact Hub feed address" unless
+  [watch_list, watch_list + [feed_url]].include?(watcher_env_entries)
+hub = load_contract.call("contracts/services/prism-hub.yaml").fetch("spec")
+hub_env = hub.dig("runtime", "environment")
+paired_hub = hub["network"] == wat["network"] && hub["aliases"].include?("prism-hub") && hub["port"] != 1928 &&
+  hub_env.grep(/\APRISM_INTERNAL_FEED_PORT=/) == ["PRISM_INTERNAL_FEED_PORT=1928"] &&
+  hub_env.grep(/\APRISM_TARGETS_URL=/) == ["PRISM_TARGETS_URL=http://market-trading-lab:1927/v1/watch/prism-targets"]
+abort "Hub must serve the private feed on 1928 and poll Market's targets before the watcher reads it" if
+  watcher_env_entries.include?(feed_url) && !paired_hub
 abort "missing watcher placement" unless server.dig("spec", "workloads").include?("market-trading-lab-lead-watcher")
 abort "watcher must not have a public route" if edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-lead-watcher" }
 watcher_env, error = take_from_core.call(wat.dig("runtime", "secrets"), CORE_ENVELOPE)
