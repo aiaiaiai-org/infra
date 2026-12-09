@@ -42,10 +42,9 @@ spec:
     # 2026-11-30: replayed as a follower would copy them, each lost money.
     environment:
       - TRADING_LAB_WATCH_LEADERS=757CC8A7D7FAC010
-      # Hub's private position feed (prism-hub, PRISM_INTERNAL_FEED_PORT). With it set the watcher reads
-      # Prism's observations instead of polling OKX itself, so Hub must already poll the subscribed
-      # traders. It needs no credential: only workloads on this network reach the port.
-      - TRADING_LAB_PRISM_POSITION_FEED_URL=http://prism-hub:1928/api/v1/position-events
+      # Cutover HOLD: enabling this replaces legacy polling. First verify the Hub scheduler,
+      # full research target coverage, quote capture, watch health and notification lifecycle.
+      # TRADING_LAB_PRISM_POSITION_FEED_URL=http://prism-hub:1928/api/v1/position-events
     # Its only credential is Market's database URL, taken from Core's envelope. It holds no
     # service token and no exchange key. Exactly one instance may run: event ids are not commit order.
     secretsFrom: market-api-production

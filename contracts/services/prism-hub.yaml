@@ -25,6 +25,10 @@ spec:
       # alone, so reaching it needs no credential. Without a running state service the hub's records routes
       # answer 503 and everything else works.
       - PRISM_STATE_SOCKET=/run/prism-state/state.sock
+      # Private listener; deliberately not published by the public edge.
+      - PRISM_INTERNAL_FEED_PORT=1928
+      # Enable the scheduler only when its research target coverage is complete.
+      # PRISM_TARGETS_URL=http://market-trading-lab:1927/v1/watch/prism-targets
     secrets:
       - PGPASSWORD=PRISM_POSTGRES_PASSWORD
       - SECRET_KEY_BASE=PRISM_HUB_SECRET_KEY_BASE
