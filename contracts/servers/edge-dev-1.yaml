@@ -38,6 +38,7 @@ spec:
     - market-api-production
     - market-bot-production
     - market-webapp-production
+    - market-web-production
     - market-trading-lab
     - market-trading-lab-lead-screener
     - market-trading-lab-lead-watcher

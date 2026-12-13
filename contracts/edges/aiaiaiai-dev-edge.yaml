@@ -87,8 +87,15 @@ spec:
       health: /health
     - id: market-api-production
       host: market.nilx.one
-      pathPrefix: /
-      stripPrefix: false
+      pathPrefix: /api/
+      stripPrefix: true
       service: market-api-production
       upstream: market-api-production:1927
+      health: /health
+    - id: market-web-production
+      host: market.nilx.one
+      pathPrefix: /
+      stripPrefix: false
+      service: market-web-production
+      upstream: market-web-production:1927
       health: /health

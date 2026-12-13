@@ -210,9 +210,9 @@ def record(id, sha: SHA, state: "success", secrets: SECRETS_REF)
   { "id" => id, "state" => state, "payload" => { "image" => IMAGE_REF, "source_sha" => sha, "secrets" => secrets } }
 end
 
-market = %w[market-api-production market-webapp-production market-trading-lab market-trading-lab-okx-collector market-trading-lab-lead-watcher market-bot-production].to_h do |name|
+market = %w[market-api-production market-webapp-production market-trading-lab market-trading-lab-okx-collector market-trading-lab-lead-watcher market-bot-production market-web-production].to_h do |name|
   lab = name.include?("trading-lab")
-  [name, market_contract(name, inherited: lab, production: lab)]
+  [name, market_contract(name, inherited: lab || name == "market-web-production", production: lab)]
 end
 records = { "market-api-production" => record(11), "market-webapp-production" => record(12), "market-trading-lab" => record(13) }
 options = attested.merge("extra_contracts" => market, "records" => records)
@@ -230,6 +230,11 @@ expect("bot waits for stale lab", plan(options.merge("records" => records.merge(
 expect("bot waits for stale WebApp", plan(options.merge("records" => records.merge("market-webapp-production" => record(12, sha: "c" * 40))), "--workload", "market-bot-production"), ok: true, count: 0)
 expect("bot waits for failed core", plan(options.merge("records" => records.merge("market-api-production" => record(11, state: "failure"))), "--workload", "market-bot-production"), ok: true, count: 0)
 expect("bot after current dependencies", plan(options.dup, "--workload", "market-bot-production"), ok: true, count: 1)
+expect("web waits for stale WebApp", plan(options.merge("records" => records.merge("market-webapp-production" => record(12, sha: "c" * 40))), "--workload", "market-web-production"), ok: true, count: 0)
+expect("web waits for failed core", plan(options.merge("records" => records.merge("market-api-production" => record(11, state: "failure"))), "--workload", "market-web-production"), ok: true, count: 0)
+web = plan(options.dup, "--workload", "market-web-production")
+expect("web after current dependencies", web, ok: true, count: 1)
+abort("web inherits the exact core envelope") unless web[:deliveries].first["secrets"] == SECRETS_REF
 expect("collector waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-okx-collector"), ok: true, count: 0)
 expect("collector after current lab", plan(options.dup, "--workload", "market-trading-lab-okx-collector"), ok: true, count: 1)
 expect("watcher waits for current lab", plan(options.merge("records" => records.reject { |name, _| name == "market-trading-lab" }), "--workload", "market-trading-lab-lead-watcher"), ok: true, count: 0)

@@ -12,9 +12,11 @@ spec:
   protocol: http
   port: 1927
   health: /health
+  # Browsers reach Core under /api/ (prefix stripped); the site root is the web host
+  # (docs/market-host-routes.md). Workloads use the private alias.
   public:
     host: market.nilx.one
-    pathPrefix: /
+    pathPrefix: /api/
   runtime:
     kind: container
     environment:

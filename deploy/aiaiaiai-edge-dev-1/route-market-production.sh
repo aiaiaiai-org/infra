@@ -16,7 +16,7 @@ test "$(docker inspect -f '{{.State.Running}}' "$ingress")" = true
 test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' "$ingress")" = "$(realpath "$live")"
 test "$(docker inspect -f '{{if index .NetworkSettings.Networks "nilx-candidate"}}yes{{end}}' "$ingress")" = yes
 
-for upstream in market-bot-production market-api-production; do
+for upstream in market-bot-production market-api-production market-web-production; do
   docker exec "$ingress" wget -q -T 5 -O /dev/null "http://$upstream:1927/health"
 done
 
@@ -36,7 +36,27 @@ finish() {
 trap finish EXIT
 
 cp "$live" "$work_dir/original"
+# The site root is the web host, Core is under /api/ and the bot under /bot/; both
+# prefixes are stripped (docs/market-host-routes.md).
 cat >"$work_dir/market" <<'CADDY'
+market.nilx.one {
+    encode zstd gzip
+
+    handle_path /bot/* {
+        reverse_proxy market-bot-production:1927
+    }
+
+    handle_path /api/* {
+        reverse_proxy market-api-production:1927
+    }
+
+    handle {
+        reverse_proxy market-web-production:1927
+    }
+}
+CADDY
+# The one earlier reviewed block, with Core at the root. Activation replaces only this.
+cat >"$work_dir/previous" <<'CADDY'
 market.nilx.one {
     encode zstd gzip
 
@@ -53,11 +73,16 @@ CADDY
 if grep -Eq '(^|[[:space:],/])market[.]nilx[.]one([[:space:],:{]|$)' "$work_dir/original"; then
   awk -v domain="$domain" '$0 == domain " {" { print_block = 1 } print_block { print } print_block && $0 == "}" { exit }' \
     "$work_dir/original" >"$work_dir/current-market"
-  if ! cmp -s "$work_dir/current-market" "$work_dir/market"; then
+  if cmp -s "$work_dir/current-market" "$work_dir/market"; then
+    cp "$work_dir/original" "$work_dir/candidate"
+  elif cmp -s "$work_dir/current-market" "$work_dir/previous"; then
+    awk -v domain="$domain" '$0 == domain " {" { skip = 1 } !skip { print } skip && $0 == "}" { skip = 0 }' \
+      "$work_dir/original" >"$work_dir/candidate"
+    cat "$work_dir/market" >>"$work_dir/candidate"
+  else
     echo 'An existing Market route needs a reviewed update.' >&2
     exit 1
   fi
-  cp "$work_dir/original" "$work_dir/candidate"
 else
   { cat "$work_dir/original"; printf '\n'; cat "$work_dir/market"; } >"$work_dir/candidate"
 fi
@@ -70,7 +95,7 @@ probe() {
 }
 probe nilx.one /
 if [[ "$mode" == validate ]]; then
-  echo 'Market ingress configuration and both private upstreams validated.'
+  echo 'Market ingress configuration and all three private upstreams validated.'
   exit 0
 fi
 
@@ -83,9 +108,9 @@ if ! cmp -s "$work_dir/original" "$work_dir/candidate"; then
 fi
 
 for _ in $(seq 1 20); do
-  if probe "$domain" /health && probe "$domain" /bot/health; then
+  if probe "$domain" /health && probe "$domain" /api/health && probe "$domain" /bot/health; then
     changed=false
-    echo 'Market Core and Telegram bot answer over HTTPS on edge-dev-1.'
+    echo 'Market web, Core and Telegram bot answer over HTTPS on edge-dev-1.'
     exit 0
   fi
   sleep 2

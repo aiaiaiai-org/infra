@@ -201,6 +201,9 @@ jobs:
       - name: Validate Market production Core workload contract
         run: ruby scripts/test-market-core-production-contract.rb
 
+      - name: Validate Market production web host and market.nilx.one routes
+        run: ruby scripts/test-market-web-production-contract.rb
+
       - name: Validate Market development Bot deployment
         run: ruby scripts/test-market-bot-development-contract.rb
 

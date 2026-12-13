@@ -21,5 +21,17 @@ learns its public address only from its own `PUBLIC_URL` (`https://0xda-market.n
 
 After a deploy, `deploy/edge/check-public.sh` probes `/bot/health` and `/bot-test/health` on the public host.
 
-`deploy/aiaiaiai-edge-dev-1/route-market-production.sh` writes a separate `market.nilx.one` site that also gives `/bot/*`
-to `market-bot-production`. It is not checked by this rule and is not the address the bot is registered under.
+## market.nilx.one
+
+`market.nilx.one` is Market's own site on edge-dev-1 (`contracts/edges/aiaiaiai-dev-edge.yaml`), written by
+`deploy/aiaiaiai-edge-dev-1/route-market-production.sh`:
+
+| Path | Served by |
+| --- | --- |
+| `/bot/*` | `market-bot-production` (prefix stripped) |
+| `/api/*` | `market-api-production` (prefix stripped: `/api/v1/products` is `/v1/products`) |
+| `/`, everything else | `market-web-production` (`0xda-market/web`: the site and its aiaiaiai AIS sign-in) |
+
+Workloads reach Core by its private alias, never through `/api/`. Activation replaces only the one earlier
+reviewed block (Core at the root) and probes `/health`, `/api/health` and `/bot/health`; any other existing block
+stops it. `scripts/test-market-web-production-contract.rb` checks the contracts, the edge routes and the block.
