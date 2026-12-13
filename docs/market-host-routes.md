@@ -29,6 +29,7 @@ After a deploy, `deploy/edge/check-public.sh` probes `/bot/health` and `/bot-tes
 | Path | Served by |
 | --- | --- |
 | `/bot/*` | `market-bot-production` (prefix stripped) |
+| `/bot` | `308` to `/bot/` with the query kept: a messenger's sign-in address is `/bot?provider=<name>` |
 | `/api/*` | `market-api-production` (prefix stripped: `/api/v1/products` is `/v1/products`) |
 | `/`, everything else | `market-web-production` (`0xda-market/web`: the site and its aiaiaiai AIS sign-in) |
 

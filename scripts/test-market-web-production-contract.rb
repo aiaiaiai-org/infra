@@ -51,6 +51,8 @@ end
 expect.call(block, "handle_path /bot/* {\n        reverse_proxy market-bot-production:1927", "bot must keep /bot/")
 expect.call(block, "handle_path /api/* {\n        reverse_proxy market-api-production:1927", "Core must be under /api/")
 expect.call(block, "handle {\n        reverse_proxy market-web-production:1927", "the root must be the web host")
+expect.call(block, "redir /bot /bot/?{query} 308", "a bare /bot?provider=... must reach the bot with its query")
+abort "/bot must redirect before the root handles it" unless block.index("redir /bot ") < block.index("handle {")
 abort "the bot and Core prefixes must come before the root" unless
   block.index("handle_path /bot/*") < block.index("handle {") && block.index("handle_path /api/*") < block.index("handle {")
 abort "activation may replace only the earlier reviewed block" unless

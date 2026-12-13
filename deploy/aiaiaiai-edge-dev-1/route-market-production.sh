@@ -36,11 +36,14 @@ finish() {
 trap finish EXIT
 
 cp "$live" "$work_dir/original"
-# The site root is the web host, Core is under /api/ and the bot under /bot/; both
-# prefixes are stripped (docs/market-host-routes.md).
+# The site root is the web host, Core is under /api/ and the bot under /bot/ (a bare /bot
+# keeps its query on the way there); both prefixes are stripped (docs/market-host-routes.md).
 cat >"$work_dir/market" <<'CADDY'
 market.nilx.one {
     encode zstd gzip
+
+    # A messenger's sign-in address is /bot?provider=<name>; the bot serves it as /?provider=<name>.
+    redir /bot /bot/?{query} 308
 
     handle_path /bot/* {
         reverse_proxy market-bot-production:1927
