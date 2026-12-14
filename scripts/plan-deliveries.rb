@@ -184,6 +184,7 @@ contracts(all, option("--workload")).each do |contract|
   inherited = contract.dig("spec", "runtime", "secretsFrom")
   dependencies = case workload
                  when "market-bot-production" then %w[market-api-production market-webapp-production market-trading-lab]
+                 when "market-web-production" then %w[market-api-production market-webapp-production]
                  when "market-trading-lab-okx-collector", "market-trading-lab-lead-watcher", "market-trading-lab-lead-screener" then %w[market-trading-lab]
                  else []
                  end

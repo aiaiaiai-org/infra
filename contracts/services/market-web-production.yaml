@@ -1,0 +1,43 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-web-production
+  owner: 0xda-market/web
+spec:
+  # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
+  diagnostics:
+    logs: true
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - market-web-production
+  protocol: http
+  port: 1927
+  health: /health
+  # The browser host of 0xda-market: the site root. Core is under /api/, the bot under /bot/
+  # (docs/market-host-routes.md).
+  public:
+    host: market.nilx.one
+    pathPrefix: /
+  runtime:
+    kind: container
+    environment:
+      - PORT=1927
+      - PUBLIC_URL=https://market.nilx.one
+      # Core inside the network; the public /api/ route is for browsers.
+      - MARKET_API_URL=http://market-api-production:1927
+    # The web host signs people in to Core with Core's own client token, so it holds no
+    # production secret of its own: the value comes from Core's envelope. Its cookie keys
+    # are derived from it (0xda-market/web).
+    secretsFrom: market-api-production
+    secrets:
+      - MARKET_API_TOKEN=PUBLIC_API_TOKEN
+    labels:
+      - org.aiaiaiai.product=0xda-market
+      - org.aiaiaiai.service=web
+  # Infra automatically reconciles the latest attested release.
+  delivery:
+    image: ghcr.io/0xda-market/web
+    branch: main
+    signerWorkflow: .github/workflows/ci.yml
