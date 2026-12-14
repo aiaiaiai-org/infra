@@ -31,7 +31,7 @@ After a deploy, `deploy/edge/check-public.sh` probes `/bot/health` and `/bot-tes
 | `/bot/*` | `market-bot-production` (prefix stripped) |
 | `/bot` | `308` to `/bot/` with the query kept: a messenger's sign-in address is `/bot?provider=<name>` |
 | `/api/*` | `market-api-production` (prefix stripped: `/api/v1/products` is `/v1/products`) |
-| `/`, everything else | `market-web-production` (`0xda-market/web`: the site and its aiaiaiai AIS sign-in) |
+| `/`, everything else | `market-web-production` (`0xda-market/web`: the site and its aiaiaiai AIS sign-in; its session lives under `/auth/`, never `/api/`) |
 
 Workloads reach Core by its private alias, never through `/api/`. Activation replaces only the one earlier
 reviewed block (Core at the root) and probes `/health`, `/api/health` and `/bot/health`; any other existing block

@@ -799,3 +799,65 @@ jobs:
           test "$(site_request /healthz)" = 200 && grep -qx aiaiaiai-site /tmp/site-body
           test "$(site_request /)" = 200 && grep -qx website /tmp/site-body
           test "$(site_request /prism-hub/api/v1/channels)" = 404
+
+      - name: Route market.nilx.one through its reviewed block
+        run: |
+          set -Eeuo pipefail
+          cleanup() {
+            docker logs infra-ci-market-caddy >&2 || true
+            docker rm --force infra-ci-market-caddy infra-ci-market-bot infra-ci-market-api infra-ci-market-web >/dev/null 2>&1 || true
+            docker network rm infra-ci-market >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          # The exact block route-market-production.sh activates, served on a local host.
+          sed -n "/^cat >\"\$work_dir\/market\" <<'CADDY'$/,/^CADDY$/p" deploy/aiaiaiai-edge-dev-1/route-market-production.sh |
+            sed '1d;$d' | sed 's/^market\.nilx\.one {/http:\/\/market.localhost {/' > "$RUNNER_TEMP/Caddyfile"
+          grep -q '^http://market.localhost {' "$RUNNER_TEMP/Caddyfile"
+
+          docker network create infra-ci-market >/dev/null
+          # Each stub names itself and the path it received.
+          for service in bot api web; do
+            docker run --detach --name "infra-ci-market-$service" \
+              --network infra-ci-market --network-alias "market-$service-production" \
+              python:3.13-alpine python3 -c "
+          import http.server
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = ('$service ' + self.path).encode()
+                  self.send_response(200); self.send_header('content-length', str(len(body))); self.end_headers(); self.wfile.write(body)
+          http.server.HTTPServer(('0.0.0.0', 1927), H).serve_forever()" >/dev/null
+          done
+
+          docker run --detach --name infra-ci-market-caddy \
+            --network infra-ci-market --publish 18082:80 \
+            --volume "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy run --config /etc/caddy/Caddyfile >/dev/null
+
+          request() {
+            curl --silent --output /tmp/market-body --write-out '%{http_code} %{redirect_url}' \
+              --resolve "market.localhost:18082:127.0.0.1" "http://market.localhost:18082$1"
+          }
+          for _ in $(seq 1 30); do
+            [[ "$(request /health)" == "200 " ]] && grep -q '^web ' /tmp/market-body && break
+            sleep 1
+          done
+          expect() {
+            local got
+            got="$(request "$1")"
+            [[ "$got" == "200 " && "$(cat /tmp/market-body)" == "$2" ]] || { echo "$1 -> $got $(cat /tmp/market-body), want $2" >&2; exit 1; }
+          }
+
+          # The web host owns the root, including its sign-in and session under /auth/.
+          expect / "web /"
+          expect /auth/session "web /auth/session"
+          expect "/auth/aiaiaiai/callback?code=c&state=s" "web /auth/aiaiaiai/callback?code=c&state=s"
+          expect /botanica "web /botanica"
+          expect /apiary "web /apiary"
+          # Core and the bot get their prefixes stripped.
+          expect /api/health "api /health"
+          expect "/api/v1/products?page=2" "api /v1/products?page=2"
+          expect /bot/health "bot /health"
+          expect "/bot/?provider=telegram" "bot /?provider=telegram"
+          # A messenger's sign-in address keeps its query on the way to the bot.
+          test "$(request '/bot?provider=telegram&code=c&state=s')" = "308 http://market.localhost:18082/bot/?provider=telegram&code=c&state=s"
