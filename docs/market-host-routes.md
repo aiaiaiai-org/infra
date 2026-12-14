@@ -23,8 +23,9 @@ After a deploy, `deploy/edge/check-public.sh` probes `/bot/health` and `/bot-tes
 
 ## market.nilx.one
 
-`market.nilx.one` is Market's own site on edge-dev-1 (`contracts/edges/aiaiaiai-dev-edge.yaml`), written by
-`deploy/aiaiaiai-edge-dev-1/route-market-production.sh`:
+`market.nilx.one` is Market's own site on edge-dev-1. Its routes are the `market.nilx.one` entries of
+`contracts/edges/aiaiaiai-dev-edge.yaml`; the block is rendered from them and activated by the generic
+`deploy/aiaiaiai-edge-dev-1/route-site.sh` (docs/edge-sites.md):
 
 | Path | Served by |
 | --- | --- |
@@ -33,6 +34,5 @@ After a deploy, `deploy/edge/check-public.sh` probes `/bot/health` and `/bot-tes
 | `/api/*` | `market-api-production` (prefix stripped: `/api/v1/products` is `/v1/products`) |
 | `/`, everything else | `market-web-production` (`0xda-market/web`: the site and its aiaiaiai AIS sign-in; its session lives under `/auth/`, never `/api/`) |
 
-Workloads reach Core by its private alias, never through `/api/`. Activation replaces only the one earlier
-reviewed block (Core at the root) and probes `/health`, `/api/health` and `/bot/health`; any other existing block
-stops it. `scripts/test-market-web-production-contract.rb` checks the contracts, the edge routes and the block.
+Workloads reach Core by its private alias, never through `/api/`. Activation probes `/health`, `/api/health` and
+`/bot/health`. `scripts/test-market-web-production-contract.rb` checks the contracts and the rendered block.

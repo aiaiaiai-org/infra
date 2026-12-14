@@ -12,14 +12,6 @@ SERVICE_GLOB = File.join(ROOT, "contracts", "services", "*.yaml")
 # The image references deploy/workload/deploy.sh accepts.
 IMAGE_PATTERN = %r{\A[a-z0-9.-]+(/[a-z0-9._-]+)*(:[A-Za-z0-9_.-]+|@sha256:[0-9a-f]{64})\z}
 SECRET_MAPPING_PATTERN = /\A([A-Z][A-Z0-9_]*)=([A-Z][A-Z0-9_]*)\z/
-# These infrastructure-owned databases are exceptions to product repository ownership.
-INFRA_OWNED_PLACEMENTS = {
-  "market-postgres-production" => "edge-dev-1",
-  "prism-postgres" => "edge-dev-1",
-  "prism-state-postgres" => "edge-dev-1",
-}.freeze
-# The Prism chain, its Telegram bot and the 0x1 product (nilx-one/*) run on edge-dev-1.
-EDGE_DEV_1_WORKLOADS = %w[prism-state prism-hub prism-hubot prism-ai-tts h-ua-bot 4x-errors nilxone-web nilxone-telegram nilxone-discord nilxone-identity market-api-production market-bot-production market-webapp-production market-web-production market-trading-lab market-trading-lab-lead-screener market-trading-lab-lead-watcher market-trading-lab-okx-collector].freeze
 
 
 def load_yaml(path)
@@ -239,7 +231,7 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
     delivery = spec["delivery"]
     unless delivery.nil?
       abort("#{path}: delivery must be a mapping") unless delivery.is_a?(Hash)
-      unknown = delivery.keys - %w[image branch signerWorkflow envelope mode tagPrefix]
+      unknown = delivery.keys - %w[image branch signerWorkflow envelope mode tagPrefix after]
       abort("#{path}: unknown delivery keys #{unknown.join(', ')}") unless unknown.empty?
       # An explicit manual mode allows staged production contracts without an
       # automatic scheduled deployment. Omitted mode retains the existing behavior.
@@ -304,19 +296,53 @@ end
 
 # Infrastructure owns both edges; products do not cross between them.
 # Only explicit infrastructure-owned and legacy product repository exceptions are allowed.
-def expected_target_for(owner, workload)
-  return "edge-dev-1" if EDGE_DEV_1_WORKLOADS.include?(workload)
+# A workload contract may name its server (spec.placement.target): edge-dev-1 carries the Prism
+# chain, its bot, the 0x1 product and production Market that way, and infrastructure-owned
+# workloads must name theirs. The server's own list must agree, so a move needs both contracts.
+def expected_target_for(owner, workload, declared)
+  return declared if declared
   return "edge-prod-1" if owner.start_with?("nilx-one/", "0xda-market/")
   return "edge-prod-2" if owner.start_with?("aiaiaiai-org/") && owner != "aiaiaiai-org/infra"
 
-  if owner == "aiaiaiai-org/infra"
-    return INFRA_OWNED_PLACEMENTS.fetch(workload) do
-      abort("workload #{workload}: undeclared infrastructure-owned placement")
-    end
-  end
+  abort("workload #{workload}: undeclared infrastructure-owned placement") if owner == "aiaiaiai-org/infra"
 
   abort("workload #{workload}: unknown product owner #{owner}")
 end
+
+services.each do |name, service|
+  placement = service.dig("spec", "placement")
+  next if placement.nil?
+
+  abort("workload #{name}: placement must be a mapping with only target") unless placement.is_a?(Hash) && placement.keys == ["target"]
+  abort("workload #{name}: placement.target names unknown server #{placement['target']}") unless servers.key?(placement["target"])
+end
+
+# delivery.after: what must be delivered first. Only delivered workloads, never itself, no cycle.
+services.each do |name, service|
+  after = service.dig("spec", "delivery", "after")
+  next if after.nil?
+
+  abort("workload #{name}: delivery.after must be a non-empty list of workload names") unless
+    after.is_a?(Array) && after.any? && after.all? { |entry| entry.is_a?(String) && !entry.empty? }
+  abort("workload #{name}: delivery.after names a workload twice") unless after.uniq.length == after.length
+  after.each do |dependency|
+    abort("workload #{name}: delivery.after names itself") if dependency == name
+    other = services[dependency] || abort("workload #{name}: delivery.after names unknown workload #{dependency}")
+    abort("workload #{name}: delivery.after names #{dependency}, which has no delivery") unless other.dig("spec", "delivery")
+  end
+end
+visiting = {}
+visited = {}
+visit = lambda do |name, path|
+  abort("delivery.after cycle: #{(path + [name]).join(' -> ')}") if visiting[name]
+  next if visited[name]
+
+  visiting[name] = true
+  Array(services.dig(name, "spec", "delivery", "after")).each { |dependency| visit.call(dependency, path + [name]) }
+  visiting.delete(name)
+  visited[name] = true
+end
+services.each_key { |name| visit.call(name, []) }
 
 # Where each workload runs: exactly one server places it.
 placed_on = {}
@@ -325,7 +351,8 @@ servers.each do |server_name, server|
     abort("server #{server_name}: unknown workload #{workload}") unless services.key?(workload)
     abort("workload #{workload} is placed on more than one server") if placed_on.key?(workload)
     owner = services.fetch(workload).dig("metadata", "owner")
-    expected_target = expected_target_for(owner, workload)
+    declared = services.fetch(workload).dig("spec", "placement", "target")
+    expected_target = expected_target_for(owner, workload, declared)
     abort("workload #{workload} (#{owner}) belongs on #{expected_target}, not #{server_name}") unless server_name == expected_target
     placed_on[workload] = server_name
   end
@@ -427,6 +454,14 @@ edges.each do |edge_name, edge|
     abort("#{path}: route #{route_id}: upstream port #{port_text} must be #{expected_port}") unless port_text == expected_port
     abort("#{path}: route #{route_id}: pathPrefix must start with /") unless prefix.start_with?("/")
     abort("#{path}: route #{route_id}: health must start with /") unless fetch!(route, "health", path).start_with?("/")
+    unknown = route.keys - %w[id host pathPrefix stripPrefix service upstream health redirectBare]
+    abort("#{path}: route #{route_id}: unknown keys #{unknown.join(', ')}") unless unknown.empty?
+    abort("#{path}: route #{route_id}: stripPrefix must be true or false") unless [nil, true, false].include?(route["stripPrefix"])
+    if route.key?("redirectBare")
+      abort("#{path}: route #{route_id}: redirectBare must be true or false") unless [true, false].include?(route["redirectBare"])
+      abort("#{path}: route #{route_id}: redirectBare needs a /prefix/ other than /") if
+        route["redirectBare"] && (prefix == "/" || !prefix.end_with?("/"))
+    end
     route_count += 1
   end
 end

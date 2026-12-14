@@ -5,6 +5,9 @@ metadata:
   name: market-trading-lab
   owner: 0xda-market/trading-lab
 spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
   # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
   diagnostics:
     logs: true

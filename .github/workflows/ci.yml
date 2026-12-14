@@ -93,6 +93,12 @@ jobs:
       - name: Test delivery planner
         run: ruby scripts/test-plan-deliveries.rb
 
+      - name: Test edge sites rendered from contracts
+        run: |
+          ruby scripts/test-edge-site.rb
+          bash -n deploy/aiaiaiai-edge-dev-1/route-site.sh
+          bash scripts/test-route-site.sh
+
       - name: Test delivery envelope contract
         run: ruby scripts/test-delivery-envelope-contract.rb
 
@@ -800,7 +806,7 @@ jobs:
           test "$(site_request /)" = 200 && grep -qx website /tmp/site-body
           test "$(site_request /prism-hub/api/v1/channels)" = 404
 
-      - name: Route market.nilx.one through its reviewed block
+      - name: Route market.nilx.one through the block its contract renders
         run: |
           set -Eeuo pipefail
           cleanup() {
@@ -810,9 +816,9 @@ jobs:
           }
           trap cleanup EXIT
 
-          # The exact block route-market-production.sh activates, served on a local host.
-          sed -n "/^cat >\"\$work_dir\/market\" <<'CADDY'$/,/^CADDY$/p" deploy/aiaiaiai-edge-dev-1/route-market-production.sh |
-            sed '1d;$d' | sed 's/^market\.nilx\.one {/http:\/\/market.localhost {/' > "$RUNNER_TEMP/Caddyfile"
+          # The exact block route-site.sh activates, rendered from the edge contract and served on a local host.
+          ruby scripts/render-edge-site.rb aiaiaiai-dev-edge market.nilx.one | grep -v '^#@ ' |
+            sed 's/^market\.nilx\.one {/http:\/\/market.localhost {/' > "$RUNNER_TEMP/Caddyfile"
           grep -q '^http://market.localhost {' "$RUNNER_TEMP/Caddyfile"
 
           docker network create infra-ci-market >/dev/null

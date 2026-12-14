@@ -5,6 +5,9 @@ metadata:
   name: market-bot-production
   owner: 0xda-market/telegram-bot
 spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
   # The producer may ask for a read-only, counts-only log summary of this workload (docs/producer-diagnostics.md).
   diagnostics:
     logs: true
@@ -69,3 +72,8 @@ spec:
     image: ghcr.io/0xda-market/telegram-bot-production
     branch: master
     signerWorkflow: .github/workflows/publish-production.yml
+    # Delivered only once these workloads' current releases are delivered.
+    after:
+      - market-api-production
+      - market-webapp-production
+      - market-trading-lab

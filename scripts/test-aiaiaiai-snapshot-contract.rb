@@ -15,8 +15,13 @@ check(site.dig("spec", "port") == 1927, "site port changed")
 old = YAML.safe_load(File.read("contracts/servers/edge-prod-2.yaml"))
 check(old.dig("spec", "workloads").include?("aiaiaiai-site"), "retire old site only after rollback no longer needed")
 new_target = YAML.safe_load(File.read("contracts/servers/edge-dev-1.yaml"))
-check(new_target.dig("spec", "workloads").sort == %w[4x-errors h-ua-bot market-api-production market-bot-production market-postgres-production market-trading-lab market-trading-lab-lead-screener market-trading-lab-lead-watcher market-trading-lab-okx-collector market-web-production market-webapp-production nilxone-discord nilxone-identity nilxone-telegram nilxone-web prism-ai-tts prism-hub prism-hubot prism-postgres prism-state prism-state-postgres], "edge-dev-1 carries exactly the collector, the Prism chain, its bot, the 0x1 product and production Market")
-check(!new_target.dig("spec", "workloads").include?("aiaiaiai-site"), "the legacy site workload is not placed on the new VPS: the private snapshot archive serves the site there")
+new_workloads = new_target.dig("spec", "workloads")
+declared = new_workloads.reject do |name|
+  YAML.safe_load(File.read("contracts/services/#{name}.yaml")).dig("spec", "placement", "target") == "edge-dev-1"
+end
+check(declared.empty?, "every workload on edge-dev-1 declares it as its placement: #{declared.join(', ')}")
+check(new_workloads.include?("market-web-production") && new_workloads.include?("prism-hub"), "edge-dev-1 carries production Market and the Prism chain")
+check(!new_workloads.include?("aiaiaiai-site"), "the legacy site workload is not placed on the new VPS: the private snapshot archive serves the site there")
 
 ingress = File.read("deploy/nilx-public-edge/Caddyfile")
 check(ingress.match?(/^nilx\.one \{/), "existing nilx.one ingress removed")
