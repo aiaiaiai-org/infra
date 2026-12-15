@@ -50,4 +50,35 @@ reject_cross_edge_placement("market-trading-lab-lead-screener", "edge-dev-1", "e
 reject_cross_edge_placement("market-trading-lab-okx-collector", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-postgres-production", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 
-puts("cross-edge workload placement is rejected for every product contour")
+# A new client on edge-dev-1 is yaml only: its contract names the server and the server lists it.
+def validate_with(changes)
+  Dir.mktmpdir("infra-placement-") do |root|
+    FileUtils.cp_r(File.join(ROOT, "contracts"), root)
+    FileUtils.mkdir_p(File.join(root, "scripts"))
+    FileUtils.cp(File.join(ROOT, "scripts", "validate-contracts.rb"), File.join(root, "scripts"))
+    FileUtils.cp_r(File.join(ROOT, "scripts", "lib"), File.join(root, "scripts", "lib"))
+    changes.call(root)
+    Open3.capture3("ruby", File.join(root, "scripts", "validate-contracts.rb"))
+  end
+end
+
+def add_client(root, declare:)
+  web = File.read(File.join(root, "contracts", "services", "market-web-production.yaml"))
+  client = web.gsub("market-web-production", "client-ten").sub("owner: 0xda-market/web", "owner: 0xda-market/client-ten")
+               .sub("image: ghcr.io/0xda-market/web", "image: ghcr.io/0xda-market/client-ten")
+               .sub(/^    secretsFrom:.*\n/, "").sub(/^    secrets:\n(      - .*\n)+/, "")
+  client = client.sub(/^  # The server this workload.*\n  placement:\n    target: edge-dev-1\n/, "") unless declare
+  File.write(File.join(root, "contracts", "services", "client-ten.yaml"), client)
+  server_path = File.join(root, "contracts", "servers", "edge-dev-1.yaml")
+  server = YAML.safe_load(File.read(server_path))
+  server.fetch("spec").fetch("workloads") << "client-ten"
+  File.write(server_path, YAML.dump(server))
+end
+
+_output, errors, status = validate_with(->(root) { add_client(root, declare: true) })
+abort("a declared new client on edge-dev-1 was refused: #{errors}") unless status.success?
+_output, errors, status = validate_with(->(root) { add_client(root, declare: false) })
+abort("an undeclared 0xda-market client on edge-dev-1 was accepted") if status.success?
+abort("unexpected refusal: #{errors}") unless errors.include?("workload client-ten") && errors.include?("belongs on edge-prod-1")
+
+puts("cross-edge workload placement is rejected for every product contour; a declared client needs only yaml")

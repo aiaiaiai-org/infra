@@ -99,7 +99,7 @@ col = collector.fetch("spec")
 abort "collector owner" unless collector.dig("metadata", "owner") == "0xda-market/trading-lab"
 abort "invalid collector settings" unless
   col["deployment"] == "production" && col["network"] == "nilx-candidate" && col["aliases"] == ["market-trading-lab-okx-collector"] &&
-  col["healthKind"] == "process" && !col.key?("public") && col["delivery"] == production_delivery &&
+  col["healthKind"] == "process" && !col.key?("public") && col["delivery"] == production_delivery.merge("after" => ["market-trading-lab"]) &&
   col.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab collect-okx]
 abort "collector must take its secrets from Core's envelope" unless col.dig("runtime", "secretsFrom") == "market-api-production"
 abort "collector must hold only the database URL" unless col.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
@@ -117,7 +117,7 @@ scr = screener.fetch("spec")
 abort "screener owner" unless screener.dig("metadata", "owner") == "0xda-market/trading-lab"
 abort "invalid screener settings" unless
   scr["deployment"] == "production" && scr["network"] == "nilx-candidate" && scr["aliases"] == ["market-trading-lab-lead-screener"] &&
-  scr["healthKind"] == "process" && !scr.key?("public") && scr["delivery"] == production_delivery &&
+  scr["healthKind"] == "process" && !scr.key?("public") && scr["delivery"] == production_delivery.merge("after" => ["market-trading-lab"]) &&
   scr.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab screen-leaders] && !scr.dig("runtime").key?("environment")
 abort "screener must take its secrets from Core's envelope" unless scr.dig("runtime", "secretsFrom") == "market-api-production"
 abort "screener must hold only the database URL" unless scr.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]
@@ -134,7 +134,7 @@ wat = watcher.fetch("spec")
 abort "watcher owner" unless watcher.dig("metadata", "owner") == "0xda-market/trading-lab"
 abort "invalid watcher settings" unless
   wat["deployment"] == "production" && wat["network"] == "nilx-candidate" && wat["aliases"] == ["market-trading-lab-lead-watcher"] &&
-  wat["healthKind"] == "process" && !wat.key?("public") && wat["delivery"] == production_delivery &&
+  wat["healthKind"] == "process" && !wat.key?("public") && wat["delivery"] == production_delivery.merge("after" => ["market-trading-lab"]) &&
   wat.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab watch-leaders]
 abort "watcher must take its secrets from Core's envelope" unless wat.dig("runtime", "secretsFrom") == "market-api-production"
 abort "watcher must hold only the database URL" unless wat.dig("runtime", "secrets") == ["TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]

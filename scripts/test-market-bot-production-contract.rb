@@ -59,7 +59,8 @@ abort "prod must never share dev's delivery image" if
 abort "production bot must use its attested delivery" unless spec.fetch("delivery") == {
   "image" => "ghcr.io/0xda-market/telegram-bot-production",
   "branch" => "master",
-  "signerWorkflow" => ".github/workflows/publish-production.yml"
+  "signerWorkflow" => ".github/workflows/publish-production.yml",
+  "after" => %w[market-api-production market-webapp-production market-trading-lab]
 }
 
 route = edge.dig("spec", "routes").find { |entry| entry["service"] == "market-bot-production" }

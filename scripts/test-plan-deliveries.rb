@@ -199,9 +199,20 @@ abort("retired server: no notice\n#{retired[:log]}") unless retired[:log].includ
 expect("retired server, forced", plan(attested.merge("server" => RETIRED_SERVER), "--force"), ok: true, count: 0)
 expect("retired server, named", plan(attested.merge("server" => RETIRED_SERVER), "--workload", "example-site"), ok: true, count: 0)
 # Production consumers share a signed image tag, but inherit only the current Core envelope.
+# The order comes from each real contract's delivery.after, not from the planner.
+def real_after(name)
+  path = File.expand_path("../contracts/services/#{name}.yaml", __dir__)
+  Array(YAML.safe_load(File.read(path)).dig("spec", "delivery", "after"))
+end
+
 def market_contract(name, inherited: false, production: false)
   text = CONTRACT.sub("name: example-site", "name: #{name}")
   text = text.sub("    signerWorkflow: .github/workflows/publish.yml\n", "    signerWorkflow: .github/workflows/publish.yml\n    tagPrefix: production-\n") if production
+  after = real_after(name)
+  unless after.empty?
+    text = text.sub("    signerWorkflow: .github/workflows/publish.yml\n",
+                    "    signerWorkflow: .github/workflows/publish.yml\n    after:\n#{after.map { |entry| "      - #{entry}\n" }.join}")
+  end
   text = text.sub("\nspec:\n", "\nspec:\n  runtime:\n    secretsFrom: market-api-production\n    secrets:\n      - TOKEN=EXAMPLE_TOKEN\n") if inherited
   text
 end
@@ -257,4 +268,10 @@ stopped = record(15, sha: "", secrets: "")
 stopped["payload"].merge!("image" => "", "config_revision" => stop_entry.fetch("config_revision"))
 expect("watcher does not repeat a successful stop", plan(with_watcher.merge("records" => { watcher => stopped }, "extra_contracts" => market.merge(watcher => disabled)), "--workload", watcher), ok: true, count: 0)
 expect("watcher resumes once the list is restored", plan(options.merge("records" => records.merge(watcher => stopped)), "--workload", watcher), ok: true, count: 1)
+# Any workload orders itself by its contract alone: a new client needs only yaml.
+newcomer = CONTRACT.sub("name: example-site", "name: client-ten").sub("    signerWorkflow: .github/workflows/publish.yml\n",
+                                                                       "    signerWorkflow: .github/workflows/publish.yml\n    after:\n      - market-api-production\n")
+with_newcomer = options.merge("extra_contracts" => market.merge("client-ten" => newcomer))
+expect("a new client waits for what its contract names", plan(with_newcomer.merge("records" => records.merge("market-api-production" => record(11, state: "failure"))), "--workload", "client-ten"), ok: true, count: 0)
+expect("a new client follows once that is current", plan(with_newcomer, "--workload", "client-ten"), ok: true, count: 1)
 puts "Delivery planner: existing and Market dependency cases passed"

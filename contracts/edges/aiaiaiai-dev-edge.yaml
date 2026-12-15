@@ -82,6 +82,8 @@ spec:
       host: market.nilx.one
       pathPrefix: /bot/
       stripPrefix: true
+      # A messenger's sign-in address is /bot?provider=<name>: 308 to /bot/ with the query kept.
+      redirectBare: true
       service: market-bot-production
       upstream: market-bot-production:1927
       health: /health

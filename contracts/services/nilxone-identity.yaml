@@ -5,6 +5,9 @@ metadata:
   name: nilxone-identity
   owner: nilx-one/web
 spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
   deployment: production
   network: nilx-candidate
   aliases:

@@ -5,6 +5,9 @@ metadata:
   name: h-ua-bot
   owner: 0x0sky/h-ua-bot
 spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
   deployment: production
   network: nilx-candidate
   aliases:
