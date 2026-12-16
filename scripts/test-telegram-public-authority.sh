@@ -47,3 +47,10 @@ for path in /api/v1/telegram/speech/pull /api/v1/telegram/speech/ack; do
   [[ " $route_line " == *" $path "* || "$route_line" == *" $path\"" ]] || fail 'Missing exact speech delivery route.'
 done
 [[ "$route_line" != *" /api/v1/speech"* && "$route_line" != *"/api/v1/telegram/speech/*"* ]] || fail 'Speech ingress broadened beyond signed delivery endpoints.'
+
+for file in deploy/nilx-public-edge/Caddyfile deploy/telegram-runtime/{activate,upgrade}.sh; do
+  grep -Eq ' /api/v1/telegram/walk( |"|$)' "$file" || fail "Missing signed walk route in $file"
+  if grep -Fq '/api/v1/telegram/walk/*' "$file"; then
+    fail "Unexpected walk wildcard in $file"
+  fi
+done
