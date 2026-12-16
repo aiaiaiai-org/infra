@@ -12,6 +12,19 @@ import subprocess
 import sys
 
 
+SLUG = re.compile(r"[a-z_]{1,24}")
+POINT = re.compile(r"-?[0-9]{1,10},-?[0-9]{1,10}")
+
+
+def walk_route_args(args):
+    if args == ["list", "walk-routes"]:
+        return True
+    if len(args) == 2 and args[0] == "retire-walk-route":
+        return SLUG.fullmatch(args[1]) is not None
+    return (len(args) >= 4 and args[0] == "add-walk-route" and SLUG.fullmatch(args[1]) is not None
+            and all(POINT.fullmatch(point) for point in args[2:]))
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -28,9 +41,10 @@ def docker_command(container, binary, args):
     mounts = [m for m in container["Mounts"] if m["Destination"] == "/data"]
     require(len(mounts) == 1 and mounts[0].get("Type") == "volume"
             and mounts[0].get("Name") == volume, "unexpected production volume")
-    read_only = args in [["list", "bonds"], ["list", "business-bonds"]]
+    read_only = args in [["list", "bonds"], ["list", "business-bonds"], ["list", "walk-routes"]]
     require(read_only or (len(args) == 3 and args[0] == "create-business")
-            or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}),
+            or (len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"})
+            or walk_route_args(args),
             "unsupported operator operation")
     mount = f"type=volume,source={volume},target=/data"
     if read_only:
@@ -50,7 +64,8 @@ def public_receipt(container, result, result_path):
             "contract_label": (container["Config"].get("Labels") or {}).get("one.nilx.identity.contract"),
             "volume": "nilxone-identity-data",
             "result_file": str(result_path),
-            "row_count": len(result["bonds"]) if "bonds" in result else None,
+            "row_count": len(result["bonds"]) if "bonds" in result
+            else len(result["routes"]) if "routes" in result else None,
             "status": result.get("status", "listed")}
 
 

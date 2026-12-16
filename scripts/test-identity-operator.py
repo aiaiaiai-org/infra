@@ -89,6 +89,31 @@ class OperatorTests(unittest.TestCase):
                 request.validate_request({"schema": 1, "args": args},
                                          ".github/workflows/identity-add-member.yml")
 
+    def test_walk_route_workflow_only_manages_the_route_catalogue(self):
+        workflow = ".github/workflows/identity-walk-route.yml"
+        for args in [["list", "walk-routes"], ["retire-walk-route", "city_gate"],
+                     ["add-walk-route", "city_gate", "504000000,305000000", "504000010,305000000"]]:
+            request.validate_request({"schema": 1, "args": args}, workflow)
+        for args in [["list", "bonds"], ["add-member", "0xdtest", "0x1alice", "member"],
+                     ["add-walk-route", "city_gate", "504000000,305000000"],
+                     ["add-walk-route", "Gate", "504000000,305000000", "504000010,305000000"],
+                     ["add-walk-route", "gate", "504000000;305000000", "504000010,305000000"],
+                     ["retire-walk-route", "gate", "extra"]]:
+            with self.assertRaises(ValueError):
+                request.validate_request({"schema": 1, "args": args}, workflow)
+        with self.assertRaises(ValueError):
+            request.validate_request({"schema": 1, "args": ["list", "walk-routes"]},
+                                     ".github/workflows/identity-add-member.yml")
+        listing = execute.docker_command(self.container(), "/tmp/operator", ["list", "walk-routes"])
+        self.assertIn("type=volume,source=nilxone-identity-data,target=/data,readonly", listing)
+        approval = execute.docker_command(self.container(), "/tmp/operator",
+                                          ["add-walk-route", "gate", "504000000,305000000", "504000010,305000000"])
+        self.assertIn("type=volume,source=nilxone-identity-data,target=/data", approval)
+        with self.assertRaises(ValueError):
+            execute.docker_command(self.container(), "/tmp/operator", ["add-walk-route", "gate", "x", "y"])
+        receipt = execute.public_receipt(self.container(), {"routes": [{"slug": "gate"}]}, "/tmp/r.json")
+        self.assertEqual(receipt["row_count"], 1)
+
     def test_corrupt_or_extra_artifact_files_are_rejected(self):
         with tempfile.TemporaryDirectory() as path:
             directory = Path(path)
