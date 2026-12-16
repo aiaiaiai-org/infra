@@ -15,7 +15,20 @@ WORKFLOWS = {
     ".github/workflows/identity-list-bonds.yml",
     ".github/workflows/identity-create-business.yml",
     ".github/workflows/identity-add-member.yml",
+    ".github/workflows/identity-walk-route.yml",
 }
+SLUG = re.compile(r"[a-z_]{1,24}")
+POINT = re.compile(r"-?[0-9]{1,10},-?[0-9]{1,10}")
+
+
+def walk_route_args(args):
+    """Hosted walk catalogue operations: shape only, Rust validates the rest."""
+    if args == ["list", "walk-routes"]:
+        return True
+    if len(args) == 2 and args[0] == "retire-walk-route":
+        return SLUG.fullmatch(args[1]) is not None
+    return (len(args) >= 4 and args[0] == "add-walk-route" and SLUG.fullmatch(args[1]) is not None
+            and all(POINT.fullmatch(point) for point in args[2:]))
 
 
 def require(condition, message):
@@ -78,6 +91,8 @@ def validate_request(request, workflow):
         require(len(args) == 3 and args[0] == "create-business", "creation requires business and owner")
     elif workflow.endswith("identity-add-member.yml"):
         require(len(args) == 4 and args[0] == "add-member" and args[3] in {"member", "owner"}, "invalid member operation")
+    elif workflow.endswith("identity-walk-route.yml"):
+        require(walk_route_args(args), "invalid walk route operation")
     else:
         raise ValueError("unsupported workflow")
     # Rust performs the actual address validation, without opening a database.
