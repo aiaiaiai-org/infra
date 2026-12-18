@@ -104,6 +104,32 @@ only way to open data sealed to those hosts.
 Artifact attestations are available for public repositories. A private producer
 needs a plan that offers them.
 
+## Prism platform and independent clients
+
+Prism platform workloads and Prism client workloads have separate ownership and
+delivery lifecycles. `prism-state`, `prism-hub` and `prism-ai-tts` are platform
+workloads; `prism-hubot` is a client workload, not a platform dependency. Hubot
+is intended to be the most feature-complete reference bot, but it is a peer of
+`0x0sky/h-ua-bot` and future clients. These examples do not constitute a required
+client list. See the [Prism ecosystem contract](https://github.com/aiaiaiai-org/prism/blob/master/docs/ecosystem.md#client-boundary).
+
+Each deployed client has its own workload contract, producer, release history,
+health checks and client-scoped configuration and credentials. Deploying or
+stopping one client must not require redeploying Hub, another client, or shared
+state. Platform health and activation must not depend on any specific client's
+availability. A client may depend on the platform's documented public contracts,
+not on another client's runtime.
+
+Libraries have no independent production activation just because their source
+is a separate repository. Changes to bundled components (for example Porter or
+Signal in Hub, or the shared Bot library in client builds) reach production only
+through a compatible, verified consumer build with updated pinned dependencies.
+Dependency updates must be considered for every actual consumer, not just Hubot.
+
+This distinction does not change a workload's existing `delivery.mode`, target,
+credentials or approvals. Each workload remains governed by its own contract;
+any change to delivery automation is a separately reviewed change.
+
 ## Product secrets
 
 Infra holds only its own `SSH_*` credentials, never a product's secrets. A workload
