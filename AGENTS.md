@@ -72,7 +72,7 @@ Roles:
 | Action       | Comes from                               | Signature                          |
 |--------------|------------------------------------------|------------------------------------|
 | Commit       | actual verified author and committer     | `Assisted-by: <Tool>` trailer      |
-| Pull request | human owner's credentials                | description names tool and bot     |
+| Pull request | human owner's credentials                | description names tool and authors |
 | Review       | authenticated reviewing tool identity    | `Review by <Tool>` + exact head SHA |
 | Merge        | human owner's credentials, preferably    | trailers from commits preserved    |
 
@@ -136,9 +136,9 @@ than silently substituting the human's or another agent's account.
 - Prefer opening the pull request with the human owner's credentials — the
   GitHub connection the person gave the tool for this work. This is a
   recommendation, not a hard requirement.
-- The description says the change was prepared with `<Tool>` and the
-  actual commit authors and authenticated opening account. Never present agent work as typed
-  by the person.
+- The description says the change was prepared with `<Tool>`, names the
+  actual commit authors and the authenticated opening account. Never present
+  agent work as typed by the person.
 - If the owner's credentials are unavailable, use the credentials that are
   available, such as the owner's bot, and name the human owner and the
   opening account in the description. Never present it as the person's own
@@ -152,10 +152,9 @@ than silently substituting the human's or another agent's account.
   reviewing tool and the authenticated actor before publication.
 - Never publish agent reviews or review comments using the human owner's
   personal account. A configured shared agent account may publish a review
-  only when the review is signed
-  `**Review by <Tool>**` for a tool that lists that account in
-  `.github/agent-identities.yml`; it never publishes an unsigned review or
-  review comment. A textual signature does not authenticate an agent, so the
+  only when the review is signed `**Review by <Tool>**` for a tool that lists
+  that account in `.github/agent-identities.yml`; it never publishes an
+  unsigned review or review comment. A textual signature does not authenticate an agent, so the
   signed tool is a statement of the tool that wrote the review, not proof. Never
   borrow credentials or impersonate a vendor.
 - If the reviewing tool is not listed in that file, return its findings to the

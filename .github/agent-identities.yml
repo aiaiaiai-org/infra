@@ -9,11 +9,11 @@
 # owner_accounts  Logins of the human owner. A human may review as themselves,
 #                 but a review signed `**Review by <Tool>**` must never come
 #                 from here.
-# owner_bots      Logins of the owner's agent account, the one every agent tool
-#                 commits as. It may publish a review only when the review is
-#                 signed for a tool that lists it under `agents`; it never
-#                 publishes an unsigned review or review comment, because the
-#                 account alone cannot say which tool is behind it.
+# owner_bots      Logins of the owner's agent account, the default commit
+#                 identity of agent tools. It may publish a review only when
+#                 the review is signed for a tool that lists it under `agents`;
+#                 it never publishes an unsigned review or review comment,
+#                 because the account alone cannot say which tool is behind it.
 # agents          Tool name (as signed in `**Review by <Tool>**`) -> the logins
 #                 of that tool's own dedicated identity: preferably an official
 #                 GitHub App of the vendor, otherwise an explicitly configured
