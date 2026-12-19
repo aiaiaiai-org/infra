@@ -2,8 +2,10 @@
 
 Instructions for every coding agent working in this repository (Claude Code,
 OpenAI Codex and others). This file is the single source of agent instructions.
-Do not add a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`: Claude Code
-reads `AGENTS.md` only when none of those exist.
+Keep this file as the canonical local policy. For Claude Code, use a root
+`CLAUDE.md` containing `@AGENTS.md`; do not rely on implicit fallback behavior.
+Codex and Cursor can use the root `AGENTS.md` directly. Other tools may use a
+native local entrypoint that references this file without duplicating it.
 
 This file and the scripts listed in `scripts/check-shared-sync.rb` are shared
 across aiaiaiai-org repositories. Everything outside `<!-- project-specific -->`
@@ -63,23 +65,46 @@ Roles:
   accountable for it.
 - **Owner's bot** — the human owner's dedicated Git/GitHub bot identity,
   configured in the execution environment or in project-specific
-  instructions. It authors agent commits.
+  instructions. It is the default identity for agent commits.
 - **Tool** — the agent client, model, IDE or service actually doing the work,
   named as the product calls itself.
 
 | Action       | Comes from                               | Signature                          |
 |--------------|------------------------------------------|------------------------------------|
-| Commit       | author and committer: owner's bot        | `Assisted-by: <Tool>` trailer      |
+| Commit       | actual verified author and committer     | `Assisted-by: <Tool>` trailer      |
 | Pull request | human owner's credentials                | description names tool and bot     |
 | Review       | authenticated reviewing tool identity    | `Review by <Tool>` + exact head SHA |
 | Merge        | human owner's credentials, preferably    | trailers from commits preserved    |
 
+#### First-time contributor and agent onboarding
+
+These instructions are intended to work without knowing any existing owner's
+GitHub handle, bot account, or preferred coding tool. Before the first write,
+read the repository's local `AGENTS.md`, its project-specific blocks, the
+configured identity mapping (when present), and the current authenticated
+connection. A newcomer must not edit shared attribution policy merely to add
+their own identity or tool; configure identities in the appropriate local
+configuration or execution environment instead.
+
+When the tool supports its own native instruction file, that file may point to
+`AGENTS.md`, but must not duplicate or override the canonical shared policy.
+Never assume an external URL is fetched automatically. Local instructions and
+CI checks must be usable without a network lookup of policy text.
+
+Distinguish a human's request or PR ownership from the actual authorship of a
+commit. Verify the final Git author and committer metadata, trailer syntax and
+contributor consent after writing. A GitHub-linked identity, a verified commit
+signature, and actual authorship are different facts. If the write mechanism
+cannot represent the verified identity and attribution correctly, stop rather
+than silently substituting the human's or another agent's account.
+
 #### Commits
 
-- Author and committer are the owner's bot identity configured for the
-  environment. Never use the human owner's name or email, and never a tool
-  vendor's noreply address, as the commit author. Git author metadata alone
-  does not authenticate an actor: never impersonate another contributor.
+- Use the actual verified author and committer identities. An agent uses the
+  configured owner's bot by default or its own authenticated, authorized
+  native tool identity if the tool provides one. Preserve genuine native
+  signatures and authorship. Never substitute a human identity or manually
+  forge a vendor identity. Git metadata alone does not authenticate an actor.
 - Every agent commit ends with `Assisted-by: <Tool>` naming the tool that
   actually ran, one line per tool. The model may follow in parentheses:
   `Assisted-by: <Tool> (<model>)`, e.g. `Assisted-by: Kimi` or
@@ -91,16 +116,28 @@ Roles:
   co-author, while `Assisted-by` stays plain text. Use both; neither replaces
   the other. Never credit noncontributors.
 - CI validates attribution trailer syntax without restricting contributors.
-- If no bot identity is configured, stop and ask. Do not fall back to the
-  human owner's identity.
+- **Mandatory attribution gate before every agent commit and before merge:**
+  inspect the actual Git author and committer, the complete final trailer block,
+  and the identities and material contributions of every named co-author.
+  Require a nonempty `Assisted-by` naming each tool actually used; require
+  `Co-authored-by: Name <email>` for every verified material co-author, and
+  never add a fictitious co-author just to satisfy a check. Compare the
+  resulting commit metadata against the intended identities after the write.
+  If the GitHub/API write path cannot verify or preserve these values, stop
+  and keep the PR unmerged until a compliant commit can be produced.
+  The existing CI validator checks attribution trailer syntax; it does not
+  enforce trailer presence or establish authorship. The agent's factual
+  review and presence check are mandatory in addition to CI.
+- If neither a bot nor an authorized native agent identity is configured,
+  stop and ask. Do not fall back to the human owner's identity.
 
 #### Pull requests
 
 - Prefer opening the pull request with the human owner's credentials — the
   GitHub connection the person gave the tool for this work. This is a
   recommendation, not a hard requirement.
-- The description says the change was prepared with `<Tool>` and that the
-  commits are authored by the owner's bot. Never present agent work as typed
+- The description says the change was prepared with `<Tool>` and the
+  actual commit authors and authenticated opening account. Never present agent work as typed
   by the person.
 - If the owner's credentials are unavailable, use the credentials that are
   available, such as the owner's bot, and name the human owner and the
@@ -114,8 +151,8 @@ Roles:
   configured agent-specific bot. Verify the mapping between the actual
   reviewing tool and the authenticated actor before publication.
 - Never publish agent reviews or review comments using the human owner's
-  personal account. The owner's agent account (`x0skai`) is shared by every
-  agent tool, so it may publish a review only when the review is signed
+  personal account. A configured shared agent account may publish a review
+  only when the review is signed
   `**Review by <Tool>**` for a tool that lists that account in
   `.github/agent-identities.yml`; it never publishes an unsigned review or
   review comment. A textual signature does not authenticate an agent, so the
