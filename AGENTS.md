@@ -113,6 +113,18 @@ than silently substituting the human's or another agent's account.
   co-author, while `Assisted-by` stays plain text. Use both; neither replaces
   the other. Never credit noncontributors.
 - CI validates attribution trailer syntax without restricting contributors.
+- **Mandatory attribution gate before every agent commit and before merge:**
+  inspect the actual Git author and committer, the complete final trailer block,
+  and the identities and material contributions of every named co-author.
+  Require a nonempty `Assisted-by` naming each tool actually used; require
+  `Co-authored-by: Name <email>` for every verified material co-author, and
+  never add a fictitious co-author just to satisfy a check. Compare the
+  resulting commit metadata against the intended identities after the write.
+  If the GitHub/API write path cannot verify or preserve these values, stop
+  and keep the PR unmerged until a compliant commit can be produced.
+  CI checks trailer syntax and required presence where observable; it cannot
+  prove who actually authored the work, so the agent's factual review is
+  mandatory in addition to CI.
 - If no bot identity is configured, stop and ask. Do not fall back to the
   human owner's identity.
 
