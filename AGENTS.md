@@ -74,6 +74,28 @@ Roles:
 | Review       | authenticated reviewing tool identity    | `Review by <Tool>` + exact head SHA |
 | Merge        | human owner's credentials, preferably    | trailers from commits preserved    |
 
+#### First-time contributor and agent onboarding
+
+These instructions are intended to work without knowing any existing owner's
+GitHub handle, bot account, or preferred coding tool. Before the first write,
+read the repository's local `AGENTS.md`, its project-specific blocks, the
+configured identity mapping (when present), and the current authenticated
+connection. A newcomer must not edit shared attribution policy merely to add
+their own identity or tool; configure identities in the appropriate local
+configuration or execution environment instead.
+
+When the tool supports its own native instruction file, that file may point to
+`AGENTS.md`, but must not duplicate or override the canonical shared policy.
+Never assume an external URL is fetched automatically. Local instructions and
+CI checks must be usable without a network lookup of policy text.
+
+Distinguish a human's request or PR ownership from the actual authorship of a
+commit. Verify the final Git author and committer metadata, trailer syntax and
+contributor consent after writing. A GitHub-linked identity, a verified commit
+signature, and actual authorship are different facts. If the write mechanism
+cannot represent the verified identity and attribution correctly, stop rather
+than silently substituting the human's or another agent's account.
+
 #### Commits
 
 - Author and committer are the owner's bot identity configured for the
