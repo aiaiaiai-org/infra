@@ -18,6 +18,8 @@ repo=aiaiaiai-org/aiaiaiai.org
 image="ghcr.io/$repo"
 api="https://api.github.com/repos/$repo"
 base="$HOME/.local/share/aiaiaiai-infra/aiaiaiai-site"
+# The pinned gh that the reconcile workflow installs comes first.
+PATH="$base/bin:$PATH"
 log="$base/watch-beta.log"
 # "<sha> <etag>": the head beta/current was last moved to, and its ETag.
 state_file="$base/watch-beta.state"
