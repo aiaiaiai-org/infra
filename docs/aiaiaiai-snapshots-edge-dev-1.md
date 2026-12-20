@@ -28,6 +28,31 @@ this file in Git **does not** update the running ingress; it requires a
 separately authorized activation with rollback and TLS validation. The private
 archive can be staged and tested without changing DNS or public routes.
 
+## Following master within minutes
+
+GitHub runs this repository's 15-minute schedules only every few hours, so a
+master merge could wait that long for beta. `deploy/aiaiaiai-site-snapshots/watch-beta.sh`
+closes that gap from the host itself, with no credential:
+
+- the deploy user's crontab runs it every two minutes on `edge-dev-1`;
+- it reads the aiaiaiai.org master head from the public GitHub API (a
+  conditional request; well under the unauthenticated limit of 60 an hour);
+- once the image for that exact commit is in GHCR, it pulls it anonymously and
+  verifies its attestation exactly as the workflow does (`publish.yml`,
+  `refs/heads/master`, that commit, a GitHub-hosted runner), from the public
+  attestation bundle;
+- it re-reads master, then runs the same `stage.sh stage` and `activate`, which
+  holds a lock shared with the workflow.
+
+It needs the GHCR package `aiaiaiai-org/aiaiaiai.org` to be public, and `curl`,
+`jq`, `gh`, `docker`, `flock` and `crontab` on the host. It follows only the
+master head; the scheduled workflow still stages older snapshots and releases.
+Every run of the workflow refreshes the script. The cron entry is added only
+by a manual dispatch with `install_beta_watcher: true`, which first checks the
+tools. Its log is `~/.local/share/aiaiaiai-infra/aiaiaiai-site/watch-beta.log`.
+To stop it, remove the `# aiaiaiai-beta-watch` line from the deploy user's
+crontab.
+
 ## Deployment order and gates
 
 1. Merge Infra PR #143 first, freezing the legacy `edge-prod-2` delivery

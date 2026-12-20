@@ -26,6 +26,9 @@ snapshot="$store/$channel/$version"
 marker="$manifest_dir/$version"
 config="$base/archive.Caddyfile"
 install -d -m 0755 "$store/$channel" "$manifest_dir"
+# The scheduled reconcile (over SSH) and watch-beta.sh (cron) may run at once.
+exec 8>"$base/stage.lock"
+flock 8
 test -s "$config"
 
 if [[ "$mode" == stage ]]; then
