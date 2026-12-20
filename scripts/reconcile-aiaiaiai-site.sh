@@ -24,6 +24,12 @@ source_repo=aiaiaiai-org/aiaiaiai.org
 image=ghcr.io/aiaiaiai-org/aiaiaiai.org
 # First master push signed by publish.yml (website PR #13 merge commit).
 beta_first_conforming_sha=1aa5c00a12045ed51911297cdf861deb4b25fab9
+# GitHub CLI the beta watcher verifies attestations with: a pinned release,
+# checked against these SHA-256 sums (from its gh_<version>_checksums.txt)
+# before it is copied to the host. Change all three together.
+gh_version=2.108.0
+gh_sha256_amd64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+gh_sha256_arm64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 ssh_dir="$(mktemp -d)"
 cleanup() { rm -rf "$ssh_dir"; }
 trap cleanup EXIT
@@ -64,6 +70,25 @@ ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
 # script it calls. The preflight checks the host tools, the gh attestation
 # flags and a full anonymous verification of the beta/current snapshot.
 if [[ "$install_beta_watcher" == true ]]; then
+  # The pinned gh goes to $remote_dir/bin, private to the watcher: no sudo, no
+  # package repository, no credential. It is downloaded and checked here.
+  case "$(ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" 'uname -m')" in
+    x86_64) gh_arch=amd64 gh_sha256="$gh_sha256_amd64" ;;
+    aarch64|arm64) gh_arch=arm64 gh_sha256="$gh_sha256_arm64" ;;
+    *) echo 'Unsupported edge-dev-1 architecture for the pinned gh' >&2; exit 1 ;;
+  esac
+  gh_dir="gh_${gh_version}_linux_${gh_arch}"
+  curl -fsSL --connect-timeout 10 --max-time 300 -o "$ssh_dir/$gh_dir.tar.gz" \
+    "https://github.com/cli/cli/releases/download/v$gh_version/$gh_dir.tar.gz"
+  printf '%s  %s\n' "$gh_sha256" "$ssh_dir/$gh_dir.tar.gz" | sha256sum -c --quiet -
+  tar -xzf "$ssh_dir/$gh_dir.tar.gz" -C "$ssh_dir" "$gh_dir/bin/gh"
+  ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "install -d -m 0700 '$remote_dir/bin'"
+  scp -q -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/id_ed25519" \
+    -P "$SSH_PORT" "$ssh_dir/$gh_dir/bin/gh" "$SSH_USER@$SSH_HOST:$remote_dir/bin/gh.new"
+  ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
+    "set -eu; cd '$remote_dir/bin'; chmod 0755 gh.new; ./gh.new --version | head -n 1 | grep -q '^gh version $gh_version '; mv -f gh.new gh"
+  echo "Installed the pinned gh $gh_version ($gh_arch) for the beta watcher."
   ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "command -v crontab >/dev/null && bash '$remote_dir/watch-beta.sh' check"
   ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
     "set -eu; line='*/2 * * * * bash \$HOME/$remote_dir/watch-beta.sh # aiaiaiai-beta-watch'; { crontab -l 2>/dev/null | grep -v '# aiaiaiai-beta-watch\$' || true; printf '%s\n' \"\$line\"; } | crontab -; crontab -l | grep -c '# aiaiaiai-beta-watch\$' | grep -qx 1"

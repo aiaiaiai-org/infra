@@ -223,4 +223,11 @@ if watch check >/dev/null 2>&1; then fail 'preflight passed with an old gh'; fi
 rm -f "$base/versions/beta/current"; rm -f "$t/gh_old"
 if watch check >/dev/null 2>&1; then fail 'preflight passed without beta/current'; fi
 
+# 10. The pinned gh in $base/bin wins over any gh on the host's PATH.
+snapshot "$c"; point "$c"; install -d "$base/bin"
+printf '#!/usr/bin/env bash\necho "$*" >> "$MOCK/pinned.log"\nexec "$MOCK/bin/gh" "$@"\n' > "$base/bin/gh"
+chmod +x "$base/bin/gh"
+watch check >/dev/null || fail 'preflight with the pinned gh'
+grep -qs 'attestation verify' "$t/pinned.log" || fail 'watcher did not use the pinned gh'
+
 echo 'beta watch tests passed'

@@ -54,12 +54,19 @@ corrected on the next tick. A candidate that verified once is not verified
 again.
 
 It needs the GHCR package `aiaiaiai-org/aiaiaiai.org` to be public, anonymous
-access to the GitHub API, and `curl`, `jq`, `gh` (with `attestation verify
---bundle`), `docker`, `flock`, `timeout` and `crontab` on the host; `stage.sh`
+access to the GitHub API, and `curl`, `jq`, `docker`, `flock`, `timeout` and `crontab` on the host; `stage.sh`
 now needs `curl` and `jq` for beta activations too. It follows only the master
 head; the scheduled workflow still stages older snapshots and releases. Every
 run of the workflow refreshes the script. The cron entry is added only by a
-manual dispatch with `install_beta_watcher: true`, which first runs
+manual dispatch with `install_beta_watcher: true`. That dispatch also installs
+the GitHub CLI the watcher verifies with: the release pinned in
+`scripts/reconcile-aiaiaiai-site.sh` (`gh_version` and one SHA-256 per
+architecture, from the release's checksums file). The runner downloads it,
+checks the sum and copies only `bin/gh` to
+`~/.local/share/aiaiaiai-infra/aiaiaiai-site/bin/`, which the watcher puts
+first on its `PATH`: no sudo, no package repository, no credential. A version
+bump is a pull request changing all three values, followed by another such
+dispatch. The dispatch then runs
 `watch-beta.sh check`: the tools, the `gh` flags, and an anonymous pull and
 attestation check of the snapshot `beta/current` already serves. Its log is
 `~/.local/share/aiaiaiai-infra/aiaiaiai-site/watch-beta.log`. To stop it,
