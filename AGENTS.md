@@ -139,10 +139,16 @@ than silently substituting the human's or another agent's account.
 - The description says the change was prepared with `<Tool>`, names the
   actual commit authors and the authenticated opening account. Never present
   agent work as typed by the person.
-- If the owner's credentials are unavailable, use the credentials that are
-  available, such as the owner's bot, and name the human owner and the
-  opening account in the description. Never present it as the person's own
-  action.
+- If the owner's credentials are unavailable, do not open the pull request
+  with another account. Push the branch and give the owner a prepared link,
+  `https://github.com/<owner>/<repo>/compare/<base>...<branch>?expand=1` with
+  `title` and `body` filled in (the description as text to paste when it is
+  too long for a link), so the owner opens it. The agent then carries on with
+  draft state, CI, readiness and merge through the credentials it has.
+- Open it with other available credentials, such as the owner's bot, only
+  when the owner asks for that in the current task. Then name the human owner
+  and the opening account in the description. Never present it as the
+  person's own action.
 
 #### Reviews
 
@@ -245,11 +251,12 @@ Deployment is a separate protected step after merge.
 
 ### Pull requests
 
-The responsible human contributor owns the pull request. Prefer creating it
-under their identity; when that identity is unavailable to the agent, create it
-with the credentials that are available and name the human owner, as described
-in "Agent identity and attribution". Agents prepare the branch, commits,
-description and review materials.
+The responsible human contributor owns the pull request and opens it under
+their identity. When the agent cannot use that identity, it hands the owner a
+prepared link to open it, as described in "Agent identity and attribution".
+Agents prepare the branch, commits, description and review materials. If the
+owner opened it as ready, the agent converts it to a draft while
+implementation or verification remains.
 
 Open the pull request as a draft while implementation or verification remains.
 
