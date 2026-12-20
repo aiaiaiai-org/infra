@@ -61,10 +61,12 @@ ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
   "chmod 600 '$remote_dir/archive.Caddyfile'; chmod 700 '$remote_dir/stage.sh' '$remote_dir/watch-beta.sh'"
 
 # The cron entry is added only on an explicit dispatch; later runs refresh the
-# script it calls. Its tools must already be on the host.
+# script it calls. The preflight checks the host tools, the gh attestation
+# flags and a full anonymous verification of the beta/current snapshot.
 if [[ "$install_beta_watcher" == true ]]; then
+  ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "command -v crontab >/dev/null && bash '$remote_dir/watch-beta.sh' check"
   ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
-    "set -eu; for t in curl jq gh docker flock crontab; do command -v \$t >/dev/null || { echo \"missing \$t on edge-dev-1\" >&2; exit 1; }; done; line='*/2 * * * * bash \$HOME/$remote_dir/watch-beta.sh # aiaiaiai-beta-watch'; { crontab -l 2>/dev/null | grep -v '# aiaiaiai-beta-watch\$' || true; printf '%s\n' \"\$line\"; } | crontab -; crontab -l | grep -c '# aiaiaiai-beta-watch\$' | grep -qx 1"
+    "set -eu; line='*/2 * * * * bash \$HOME/$remote_dir/watch-beta.sh # aiaiaiai-beta-watch'; { crontab -l 2>/dev/null | grep -v '# aiaiaiai-beta-watch\$' || true; printf '%s\n' \"\$line\"; } | crontab -; crontab -l | grep -c '# aiaiaiai-beta-watch\$' | grep -qx 1"
   echo 'Installed the beta watcher cron entry on edge-dev-1.'
 fi
 
@@ -202,7 +204,7 @@ if [[ "$channel" == all || "$channel" == beta ]]; then
     # Do not roll back a newer merge if master advances during this run.
     if [[ "$(current_master)" == "$master" ]]; then
       activate_remote beta "$master" "$beta_digest"
-      echo "Verified beta/current -> $master"
+      echo "Verified beta/current -> $master (stage.sh confirms master under its lock)"
     else
       echo "::notice::Master moved during staging; skip stale beta alias"
     fi

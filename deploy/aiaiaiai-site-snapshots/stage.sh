@@ -27,8 +27,22 @@ marker="$manifest_dir/$version"
 config="$base/archive.Caddyfile"
 install -d -m 0755 "$store/$channel" "$manifest_dir"
 # The scheduled reconcile (over SSH) and watch-beta.sh (cron) may run at once.
+# Every stage and every alias decision happens under this one lock.
 exec 8>"$base/stage.lock"
 flock 8
+
+# 0: version is the aiaiaiai.org master head; 1: it is not; 2: cannot tell.
+# Read inside the lock, right before the beta alias moves, so a caller that
+# checked master earlier can never move beta back to an older commit.
+is_master() {
+  local body head
+  command -v curl >/dev/null && command -v jq >/dev/null || return 2
+  body="$(curl -fsS --connect-timeout 10 --max-time 30 \
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+    https://api.github.com/repos/aiaiaiai-org/aiaiaiai.org/branches/master)" || return 2
+  head="$(jq -er '.commit.sha | select(test("^[0-9a-f]{40}$"))' <<<"$body")" || return 2
+  [[ "$head" == "$1" ]] || return 1
+}
 test -s "$config"
 
 if [[ "$mode" == stage ]]; then
@@ -102,6 +116,17 @@ if [[ "$mode" == activate ]]; then
   if [[ "$old" == "$version" ]]; then
     echo "$channel/current already points at $version; no activation necessary"
     exit 0
+  fi
+  # Beta follows master only: a delayed or stale caller leaves the alias as is.
+  if [[ "$channel" == beta ]]; then
+    if is_master "$version"; then :; else
+      if [[ $? == 1 ]]; then
+        echo "beta/current unchanged: $version is no longer the master head"
+        exit 0
+      fi
+      echo 'beta/current unchanged: cannot confirm the master head' >&2
+      exit 1
+    fi
   fi
   # Never let a delayed older release image silently downgrade the apex.
   if [[ "$channel" == release && -n "$old" ]]; then

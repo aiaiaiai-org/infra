@@ -41,17 +41,31 @@ closes that gap from the host itself, with no credential:
   verifies its attestation exactly as the workflow does (`publish.yml`,
   `refs/heads/master`, that commit, a GitHub-hosted runner), from the public
   attestation bundle;
-- it re-reads master, then runs the same `stage.sh stage` and `activate`, which
-  holds a lock shared with the workflow.
+- it runs the same `stage.sh stage` and `activate` as the workflow. Both
+  callers share one lock, and `activate` re-reads the master head inside it,
+  so a delayed caller can never move beta back to an older commit: it leaves
+  the alias as it is, and refuses when it cannot read master at all.
 
-It needs the GHCR package `aiaiaiai-org/aiaiaiai.org` to be public, and `curl`,
-`jq`, `gh`, `docker`, `flock` and `crontab` on the host. It follows only the
-master head; the scheduled workflow still stages older snapshots and releases.
-Every run of the workflow refreshes the script. The cron entry is added only
-by a manual dispatch with `install_beta_watcher: true`, which first checks the
-tools. Its log is `~/.local/share/aiaiaiai-infra/aiaiaiai-site/watch-beta.log`.
-To stop it, remove the `# aiaiaiai-beta-watch` line from the deploy user's
-crontab.
+Its GitHub requests have connect and total timeouts and back off on 403, 429,
+`Retry-After`, an unreachable API, or fewer than six requests left in the
+hour. A cached ETag is used only while `beta/current` still points at the
+commit the watcher last moved it to, so an alias changed by anyone else is
+corrected on the next tick. A candidate that verified once is not verified
+again.
+
+It needs the GHCR package `aiaiaiai-org/aiaiaiai.org` to be public, anonymous
+access to the GitHub API, and `curl`, `jq`, `gh` (with `attestation verify
+--bundle`), `docker`, `flock`, `timeout` and `crontab` on the host; `stage.sh`
+now needs `curl` and `jq` for beta activations too. It follows only the master
+head; the scheduled workflow still stages older snapshots and releases. Every
+run of the workflow refreshes the script. The cron entry is added only by a
+manual dispatch with `install_beta_watcher: true`, which first runs
+`watch-beta.sh check`: the tools, the `gh` flags, and an anonymous pull and
+attestation check of the snapshot `beta/current` already serves. Its log is
+`~/.local/share/aiaiaiai-infra/aiaiaiai-site/watch-beta.log`. To stop it,
+remove the `# aiaiaiai-beta-watch` line from the deploy user's crontab.
+`scripts/test-aiaiaiai-beta-watch.sh` covers the lock, the stale-alias and
+rate-limit cases with mocked tools.
 
 ## Deployment order and gates
 

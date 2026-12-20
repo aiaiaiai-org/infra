@@ -82,6 +82,7 @@ jobs:
           ruby scripts/test-aiaiaiai-snapshot-contract.rb
           bash -n deploy/aiaiaiai-site-snapshots/stage.sh
           bash -n deploy/aiaiaiai-site-snapshots/watch-beta.sh
+          bash scripts/test-aiaiaiai-beta-watch.sh
           bash -n deploy/aiaiaiai-site-snapshots/ingress.sh
           docker run --rm -v "$PWD/deploy/aiaiaiai-site-snapshots/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           docker run --rm -v "$PWD/deploy/nilx-public-edge/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
