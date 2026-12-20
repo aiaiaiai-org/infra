@@ -9,7 +9,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 t="$(mktemp -d)"
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/home"
-export HOME="$t/home" MOCK="$t" PATH="$t/bin:$PATH"
+export HOME="$t/home" MOCK="$t" PATH="$t/bin:$PATH" GH_TOKEN=host-token
 base="$HOME/.local/share/aiaiaiai-infra/aiaiaiai-site"
 image=ghcr.io/aiaiaiai-org/aiaiaiai.org
 a=$(printf 'a%.0s' {1..40})
@@ -102,6 +102,9 @@ if [[ "$*" == *--help* ]]; then
 fi
 [[ "$1" == --version ]] && { echo 'gh version 2.0.0'; exit 0; }
 echo "$*" >> "$MOCK/gh.log"
+# The host's own credentials must never reach the verification.
+[[ "${DOCKER_CONFIG:-}" == */docker && "$DOCKER_CONFIG" != "$HOME/.docker" && -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] ||
+  { echo 'the provided token was denied access' >&2; exit 1; }
 [[ ! -e "$MOCK/gh_fail" ]]
 EOF
 chmod +x "$t/bin/"*

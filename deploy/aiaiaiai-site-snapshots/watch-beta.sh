@@ -54,7 +54,10 @@ verify() { # sha digest -> verifies the public attestation bundle without a logi
   jq -ce '.attestations[].bundle' "$work/body" > "$work/bundle.jsonl"
   # The same checks as scripts/reconcile-aiaiaiai-site.sh: this repository, its
   # publish.yml, a push to master, exactly this commit, a GitHub-hosted runner.
-  GH_CONFIG_DIR="$work/gh" timeout 120 gh attestation verify "oci://$image@$2" \
+  # gh reads the image manifest itself: with the deploy user's Docker or gh
+  # credentials it would send them to GHCR, so it gets none.
+  env -u GH_TOKEN -u GITHUB_TOKEN DOCKER_CONFIG="$work/docker" GH_CONFIG_DIR="$work/gh" \
+    timeout 120 gh attestation verify "oci://$image@$2" \
     --bundle "$work/bundle.jsonl" \
     --repo "$repo" \
     --signer-workflow "$repo/.github/workflows/publish.yml" \
