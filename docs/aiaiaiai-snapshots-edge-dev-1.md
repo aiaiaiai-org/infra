@@ -28,6 +28,45 @@ this file in Git **does not** update the running ingress; it requires a
 separately authorized activation with rollback and TLS validation. The private
 archive can be staged and tested without changing DNS or public routes.
 
+## Following master within minutes
+
+GitHub runs this repository's 15-minute schedules only every few hours, so a
+master merge could wait that long for beta. `deploy/aiaiaiai-site-snapshots/watch-beta.sh`
+closes that gap from the host itself, with no credential:
+
+- the deploy user's crontab runs it every two minutes on `edge-dev-1`;
+- it reads the aiaiaiai.org master head from the public GitHub API (a
+  conditional request; well under the unauthenticated limit of 60 an hour);
+- once the image for that exact commit is in GHCR, it pulls it anonymously and
+  verifies its attestation exactly as the workflow does (`publish.yml`,
+  `refs/heads/master`, that commit, a GitHub-hosted runner), from the public
+  attestation bundle;
+- it runs the same `stage.sh stage` and `activate` as the workflow. Both
+  callers share one lock, and `activate` re-reads the master head inside it,
+  so a delayed caller can never move beta back to an older commit: it leaves
+  the alias as it is, and refuses when it cannot read master at all.
+
+Its GitHub requests have connect and total timeouts and back off on 403, 429,
+`Retry-After`, an unreachable API, or fewer than six requests left in the
+hour. A cached ETag is used only while `beta/current` still points at the
+commit the watcher last moved it to, so an alias changed by anyone else is
+corrected on the next tick. A candidate that verified once is not verified
+again.
+
+It needs the GHCR package `aiaiaiai-org/aiaiaiai.org` to be public, anonymous
+access to the GitHub API, and `curl`, `jq`, `gh` (with `attestation verify
+--bundle`), `docker`, `flock`, `timeout` and `crontab` on the host; `stage.sh`
+now needs `curl` and `jq` for beta activations too. It follows only the master
+head; the scheduled workflow still stages older snapshots and releases. Every
+run of the workflow refreshes the script. The cron entry is added only by a
+manual dispatch with `install_beta_watcher: true`, which first runs
+`watch-beta.sh check`: the tools, the `gh` flags, and an anonymous pull and
+attestation check of the snapshot `beta/current` already serves. Its log is
+`~/.local/share/aiaiaiai-infra/aiaiaiai-site/watch-beta.log`. To stop it,
+remove the `# aiaiaiai-beta-watch` line from the deploy user's crontab.
+`scripts/test-aiaiaiai-beta-watch.sh` covers the lock, the stale-alias and
+rate-limit cases with mocked tools.
+
 ## Deployment order and gates
 
 1. Merge Infra PR #143 first, freezing the legacy `edge-prod-2` delivery

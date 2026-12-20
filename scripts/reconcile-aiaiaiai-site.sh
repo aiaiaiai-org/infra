@@ -7,6 +7,8 @@ set -Eeuo pipefail
 channel="${1:-all}"
 case "$channel" in all|beta|release) ;; *) echo 'Expected all|beta|release' >&2; exit 2 ;; esac
 test "$GITHUB_REF" = refs/heads/master
+install_beta_watcher="${INSTALL_BETA_WATCHER:-false}"
+case "$install_beta_watcher" in true|false) ;; *) echo 'INSTALL_BETA_WATCHER must be true or false' >&2; exit 2 ;; esac
 : "${GH_TOKEN:?GH_TOKEN required}"
 : "${SSH_HOST:?SSH_HOST required}"
 : "${SSH_USER:?SSH_USER required}"
@@ -51,8 +53,22 @@ scp -q -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/id_ed25519" \
   -P "$SSH_PORT" deploy/aiaiaiai-site-snapshots/stage.sh \
   "$SSH_USER@$SSH_HOST:$remote_dir/stage.sh"
+scp -q -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/id_ed25519" \
+  -P "$SSH_PORT" deploy/aiaiaiai-site-snapshots/watch-beta.sh \
+  "$SSH_USER@$SSH_HOST:$remote_dir/watch-beta.sh"
 ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
-  "chmod 600 '$remote_dir/archive.Caddyfile'; chmod 700 '$remote_dir/stage.sh'"
+  "chmod 600 '$remote_dir/archive.Caddyfile'; chmod 700 '$remote_dir/stage.sh' '$remote_dir/watch-beta.sh'"
+
+# The cron entry is added only on an explicit dispatch; later runs refresh the
+# script it calls. The preflight checks the host tools, the gh attestation
+# flags and a full anonymous verification of the beta/current snapshot.
+if [[ "$install_beta_watcher" == true ]]; then
+  ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "command -v crontab >/dev/null && bash '$remote_dir/watch-beta.sh' check"
+  ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
+    "set -eu; line='*/2 * * * * bash \$HOME/$remote_dir/watch-beta.sh # aiaiaiai-beta-watch'; { crontab -l 2>/dev/null | grep -v '# aiaiaiai-beta-watch\$' || true; printf '%s\n' \"\$line\"; } | crontab -; crontab -l | grep -c '# aiaiaiai-beta-watch\$' | grep -qx 1"
+  echo 'Installed the beta watcher cron entry on edge-dev-1.'
+fi
 
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
 
@@ -188,7 +204,7 @@ if [[ "$channel" == all || "$channel" == beta ]]; then
     # Do not roll back a newer merge if master advances during this run.
     if [[ "$(current_master)" == "$master" ]]; then
       activate_remote beta "$master" "$beta_digest"
-      echo "Verified beta/current -> $master"
+      echo "Verified beta/current -> $master (stage.sh confirms master under its lock)"
     else
       echo "::notice::Master moved during staging; skip stale beta alias"
     fi

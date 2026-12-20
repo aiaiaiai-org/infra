@@ -15,6 +15,11 @@ on:
         default: all
         type: choice
         options: [all, beta, release]
+      install_beta_watcher:
+        description: Install the edge-dev-1 cron entry that follows master within minutes
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -40,6 +45,7 @@ jobs:
       SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
       SSH_PORT: ${{ vars.SSH_PORT || '22' }}
       RECONCILE_CHANNEL: ${{ inputs.channel || 'all' }}
+      INSTALL_BETA_WATCHER: ${{ inputs.install_beta_watcher && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,5 +54,6 @@ jobs:
         run: |
           bash -n scripts/reconcile-aiaiaiai-site.sh
           bash -n deploy/aiaiaiai-site-snapshots/stage.sh
+          bash -n deploy/aiaiaiai-site-snapshots/watch-beta.sh
       - name: Reconcile attested immutable snapshots and current aliases
         run: bash scripts/reconcile-aiaiaiai-site.sh "$RECONCILE_CHANNEL"
