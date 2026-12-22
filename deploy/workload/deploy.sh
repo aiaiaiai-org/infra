@@ -212,6 +212,10 @@ docker run --detach \
 # accepts a connection.
 probe_health() {
   if [[ "$health_kind" == "process" ]]; then
+    if [[ "$workload" == "market-okx-demo" ]]; then
+      [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$workload" 2>/dev/null || true)" == healthy ]]
+      return
+    fi
     [[ "$(docker inspect --format '{{.State.Running}}' "$workload" 2>/dev/null || true)" == true ]]
   elif [[ "$health_kind" == "tcp" ]]; then
     docker run --rm --network "$network" alpine:3.22 \

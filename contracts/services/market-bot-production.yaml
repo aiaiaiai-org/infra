@@ -35,7 +35,9 @@ spec:
       - PRISM_HUB_BASE_URL=https://api.aiaiaiai.org/prism-hub
       - NILX_IDENTITY_URL=https://nilx.one
       - NILX_LINK_URL=https://nilx.one/
+      - OKX_DEMO_SOCKET=/run/okx-demo/worker.sock
     volumes:
+      - market-okx-demo-ipc:/run/okx-demo:ro
       - market-bot-production-state:/data
     secrets:
       - TELEGRAM_BOT_TOKEN=TELEGRAM_BOT_TOKEN

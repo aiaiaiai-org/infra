@@ -89,3 +89,33 @@ abort "Core must verify the bot's signed customer" unless core.dig("spec", "runt
 abort "the bot must never receive issuer debit authority" if runtime.fetch("secrets").any? { |entry| entry.include?("NILX_BROWSER_HANDOFF_TOKEN") || entry.include?("ISSUER_API_TOKEN") }
 abort "development must not acquire production wallet configuration" if
   test_bot.dig("spec", "runtime", "environment").any? { |entry| entry.start_with?("NILX_IDENTITY_URL=", "NILX_LINK_URL=") }
+
+# The pilot shares one read-only IPC mount with the production bot.
+demo = load_contract.call("contracts/services/market-okx-demo.yaml")
+worker = demo.fetch("spec")
+run = worker.fetch("runtime")
+abort "wrong demo placement" unless demo.dig("metadata", "owner") == bot.dig("metadata", "owner") &&
+  worker["placement"] == spec["placement"] && server.dig("spec", "workloads").include?("market-okx-demo")
+abort "unexpected demo ingress" unless worker["deployment"] == "production" &&
+  worker["healthKind"] == "process" && !worker.key?("public") &&
+  edge.dig("spec", "routes").none? { |r| r["service"] == "market-okx-demo" }
+abort "unexpected demo publisher" unless worker["delivery"] == {
+  "mode" => "manual", "image" => "ghcr.io/0xda-market/okx-demo",
+  "branch" => "master", "signerWorkflow" => ".github/workflows/publish-okx-demo.yml"
+}
+abort "unexpected worker entrypoint" unless run["command"] == %w[python3 /app/worker.py]
+abort "incorrect worker mounts" unless run["volumes"].sort == %w[
+  market-okx-demo-ipc:/run/okx-demo market-okx-demo-ledger:/var/lib/okx-demo
+]
+abort "missing socket" unless environment.include?("OKX_DEMO_SOCKET=/run/okx-demo/worker.sock") &&
+  run["environment"].include?("DEMO_SOCKET=/run/okx-demo/worker.sock") &&
+  run["environment"].include?("DEMO_DIR=/var/lib/okx-demo")
+abort "unexpected demo secret" unless !run.key?("secretsFrom") &&
+  run["secrets"].sort == %w[CHAT KEY PASSPHRASE SECRET UID].map { |key| "DEMO_#{key}=DEMO_#{key}" }
+Dir.glob(File.join(root, "contracts/services/*.yaml")).each do |path|
+  next if File.basename(path) == "market-okx-demo.yaml"
+
+  mounts = Array(YAML.safe_load(File.read(path)).dig("spec", "runtime", "volumes"))
+  expected = File.basename(path) == "market-bot-production.yaml" ? ["market-okx-demo-ipc:/run/okx-demo:ro"] : []
+  abort "unexpected access to demo volumes in #{path}" unless mounts.grep(/\Amarket-okx-demo-/) == expected
+end

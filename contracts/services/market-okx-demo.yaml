@@ -1,0 +1,46 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-okx-demo
+  owner: 0xda-market/telegram-bot
+spec:
+  placement:
+    target: edge-dev-1
+  deployment: production
+  network: nilx-candidate
+  aliases: [market-okx-demo]
+  # Contract placeholder only. The worker binds a Unix socket and no TCP port.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    command: [python3, /app/worker.py]
+    volumes:
+      - market-okx-demo-ledger:/var/lib/okx-demo
+      - market-okx-demo-ipc:/run/okx-demo
+    environment:
+      - DEMO_DIR=/var/lib/okx-demo
+      - DEMO_SOCKET=/run/okx-demo/worker.sock
+      - DEMO_SYMBOL=ETH-USDT-SWAP
+      - DEMO_QUOTE_MS=3000
+      - DEMO_SIGNAL_MS=90000
+      - DEMO_DRIFT_BPS=100
+      - DEMO_STOP_BPS=200
+      - DEMO_SLIP_BPS=50
+      - DEMO_LOSS=1
+      - DEMO_TOTAL_LOSS=5
+      - DEMO_ALERT_MS=20000
+      - DEMO_TTL_MS=60000
+    secrets:
+      - DEMO_CHAT=DEMO_CHAT
+      - DEMO_UID=DEMO_UID
+      - DEMO_KEY=DEMO_KEY
+      - DEMO_SECRET=DEMO_SECRET
+      - DEMO_PASSPHRASE=DEMO_PASSPHRASE
+  delivery:
+    mode: manual
+    image: ghcr.io/0xda-market/okx-demo
+    branch: master
+    signerWorkflow: .github/workflows/publish-okx-demo.yml
