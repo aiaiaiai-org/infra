@@ -64,6 +64,10 @@ check 'tool with no entry', count([review('claude-app[bot]', signed('Cursor'))])
 # A signed review names the head it was made on.
 check 'no commit named', count([review('claude-app[bot]', "**Review by Claude Code**\n\nLooks good.")]) == 1
 check 'another commit named', count([review('claude-app[bot]', signed('Claude Code', OTHER))]) == 1
+moved = review('claude-app[bot]', signed('Claude Code')).merge('commit_id' => OTHER, 'original_commit_id' => HEAD)
+check 'an inline comment carried to a newer head keeps the commit it names', count([moved]).zero?
+check 'an inline comment naming only the newer head',
+      count([moved.merge('body' => signed('Claude Code', OTHER))]) == 1
 check 'comment without commit_id', count([review('claude-app[bot]', signed('Claude Code')).tap { |r| r.delete('commit_id') }]).zero?
 
 # Earlier reviews are left as they are.
