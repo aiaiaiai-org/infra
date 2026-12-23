@@ -47,6 +47,12 @@ def submitted_at(item)
   stamp && Time.iso8601(stamp)
 end
 
+# GitHub moves an inline comment's commit_id to each new head while its line is unchanged;
+# original_commit_id stays on the commit the comment was written on.
+def made_on(item)
+  item['original_commit_id'] || item['commit_id']
+end
+
 # Pure: the list of violations for reviews and review comments, as parsed JSON.
 def violations(items, config)
   items.flat_map do |item|
@@ -78,7 +84,7 @@ def signed_violations(item, config, login, where, tool, body)
   shas = body.scan(SHA)
   if shas.empty?
     found << "#{where}: a signed review must name the full reviewed head commit"
-  elsif item['commit_id'] && !shas.include?(item['commit_id'])
+  elsif made_on(item) && !shas.include?(made_on(item))
     found << "#{where}: the named commit is not the commit the review was made on"
   end
   found

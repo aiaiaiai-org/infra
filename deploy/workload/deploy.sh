@@ -73,9 +73,9 @@ case "$health_kind" in
       exit 1
     fi
     ;;
-  tcp|process) ;;
+  tcp|process|container) ;;
   *)
-    echo "WORKLOAD_HEALTH_KIND must be http, tcp or process" >&2
+    echo "WORKLOAD_HEALTH_KIND must be http, tcp, process or container" >&2
     exit 1
     ;;
 esac
@@ -213,6 +213,9 @@ docker run --detach \
 probe_health() {
   if [[ "$health_kind" == "process" ]]; then
     [[ "$(docker inspect --format '{{.State.Running}}' "$workload" 2>/dev/null || true)" == true ]]
+  elif [[ "$health_kind" == "container" ]]; then
+    # The image's own HEALTHCHECK decides. An image without one never becomes healthy.
+    [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$workload" 2>/dev/null || true)" == healthy ]]
   elif [[ "$health_kind" == "tcp" ]]; then
     docker run --rm --network "$network" alpine:3.22 \
       nc -z -w 2 "$alias_name" "$port" >/dev/null 2>&1

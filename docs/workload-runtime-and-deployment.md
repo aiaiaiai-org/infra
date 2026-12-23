@@ -148,6 +148,8 @@ A container contract describes the network-facing runtime properties such as net
 
 A container contract may also declare:
 
+- `healthKind: container` for a workload whose image declares its own `HEALTHCHECK`. It is healthy
+  when Docker reports it so, and it takes no `health` path.
 - `healthKind: tcp` for a workload that speaks no HTTP, such as a database. Its health is its port
   accepting a connection, and it takes no `health` path. The default is `http`.
 - `runtime.image`, an image pinned in the contract (a digest, for a third-party image). A dispatch
