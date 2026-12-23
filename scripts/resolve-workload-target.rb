@@ -44,7 +44,7 @@ if runtime_kind == "container"
   abort("#{service_path}: port must be between 1 and 65535") unless port.is_a?(Integer) && port.between?(1, 65_535)
 
   health_kind = spec["healthKind"] || "http"
-  abort("#{service_path}: healthKind must be http, tcp or process") unless %w[http tcp process].include?(health_kind)
+  abort("#{service_path}: healthKind must be http, tcp, process or container") unless %w[http tcp process container].include?(health_kind)
   health = spec["health"].to_s
   abort("#{service_path}: health must start with /") if health_kind == "http" && !health.start_with?("/")
 

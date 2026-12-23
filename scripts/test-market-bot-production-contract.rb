@@ -97,7 +97,7 @@ run = worker.fetch("runtime")
 abort "wrong demo placement" unless demo.dig("metadata", "owner") == bot.dig("metadata", "owner") &&
   worker["placement"] == spec["placement"] && server.dig("spec", "workloads").include?("market-okx-demo")
 abort "unexpected demo ingress" unless worker["deployment"] == "production" &&
-  worker["healthKind"] == "process" && !worker.key?("public") &&
+  worker["healthKind"] == "container" && !worker.key?("public") &&
   edge.dig("spec", "routes").none? { |r| r["service"] == "market-okx-demo" }
 abort "unexpected demo publisher" unless worker["delivery"] == {
   "mode" => "manual", "image" => "ghcr.io/0xda-market/okx-demo",

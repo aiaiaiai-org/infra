@@ -13,7 +13,7 @@ spec:
   # Contract placeholder only. The worker binds a Unix socket and no TCP port.
   protocol: tcp
   port: 1927
-  healthKind: process
+  healthKind: container
   runtime:
     kind: container
     command: [python3, /app/worker.py]

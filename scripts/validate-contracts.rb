@@ -130,7 +130,7 @@ Dir.glob(SERVICE_GLOB).sort.each do |path|
     abort("#{path}: #{deployment} workload must use port #{expected_port}") unless port == expected_port
 
     health_kind = spec["healthKind"] || "http"
-    abort("#{path}: healthKind must be http, tcp or process") unless %w[http tcp process].include?(health_kind)
+    abort("#{path}: healthKind must be http, tcp, process or container") unless %w[http tcp process container].include?(health_kind)
     if health_kind == "http"
       health = fetch!(spec, "health", path)
       abort("#{path}: health must start with /") unless health.is_a?(String) && health.start_with?("/")

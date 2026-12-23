@@ -26,10 +26,11 @@ demo volume.
 4. With release authorization, run Publish OKX demo worker on the current
    verified master. Verify both GHCR digests and attestations against the
    contract signer and commit. Confirm infra can pull both artifacts.
-5. With deployment authorization, use Deploy workload for market-okx-demo.
-   Pass the verified worker digest as image and matching encrypted envelope
-   digest as secrets_image. Scheduled reconciliation skips this manual contract.
-   Keep the worker independent of Telegram deployments.
+5. With deployment authorization, dispatch **Reconcile deliveries** with the
+   workload name `market-okx-demo`. It verifies the provenance of the image and
+   of its envelope before it deploys them. Scheduled and unfiltered runs skip
+   this manual contract. Use **Deploy workload** only to roll back to an earlier
+   verified digest. Keep the worker independent of Telegram deployments.
 
 ## Verify and recover
 
