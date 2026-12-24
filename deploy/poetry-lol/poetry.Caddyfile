@@ -1,0 +1,10 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+# Activate only after both DNS names resolve to edge-dev-1.
+poetry.lol, kyiv-syntax.poetry.lol {
+    encode zstd gzip
+    reverse_proxy poetry-lol:1927 {
+        health_uri /healthz
+        health_interval 30s
+        health_timeout 5s
+    }
+}

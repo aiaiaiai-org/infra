@@ -1,0 +1,30 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: poetry-lol
+  owner: 0x0sky/poetry.lol
+spec:
+  placement:
+    target: edge-dev-1
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - poetry-lol
+  protocol: http
+  port: 1927
+  health: /healthz
+  public:
+    host: poetry.lol
+    pathPrefix: /
+  runtime:
+    kind: container
+    environment:
+      - PORT=1927
+      - DB_FILE=/data/readers.sqlite
+      - PRESS_LIVE=1
+    labels:
+      - org.aiaiaiai.product=poetry-lol
+      - org.aiaiaiai.service=poetry-lol
+    volumes:
+      - poetry-lol-data:/data

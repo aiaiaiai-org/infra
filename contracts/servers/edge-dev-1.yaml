@@ -44,3 +44,4 @@ spec:
     - market-trading-lab-lead-screener
     - market-trading-lab-lead-watcher
     - market-trading-lab-okx-collector
+    - poetry-lol

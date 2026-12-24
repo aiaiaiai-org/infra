@@ -101,3 +101,17 @@ spec:
       service: market-web-production
       upstream: market-web-production:1927
       health: /health
+    - id: poetry-lol
+      host: poetry.lol
+      pathPrefix: /
+      stripPrefix: false
+      service: poetry-lol
+      upstream: poetry-lol:1927
+      health: /healthz
+    - id: poetry-lol-publisher
+      host: kyiv-syntax.poetry.lol
+      pathPrefix: /
+      stripPrefix: false
+      service: poetry-lol
+      upstream: poetry-lol:1927
+      health: /healthz
