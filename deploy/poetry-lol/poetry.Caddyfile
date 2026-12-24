@@ -1,10 +1,22 @@
 # © 2026 aiaiaiai · aiaiaiai.org
-# Activate only after both DNS names resolve to edge-dev-1.
-poetry.lol, kyiv-syntax.poetry.lol {
+# The wildcard ingress follows the nilx.one Caddy DNS-01 pattern.
+(poetry_reader) {
     encode zstd gzip
     reverse_proxy poetry-lol:1927 {
         health_uri /healthz
         health_interval 30s
         health_timeout 5s
     }
+}
+
+poetry.lol {
+    import poetry_reader
+}
+
+*.poetry.lol {
+    tls {
+        dns cloudflare {env.CF_API_TOKEN}
+        resolvers 1.1.1.1
+    }
+    import poetry_reader
 }

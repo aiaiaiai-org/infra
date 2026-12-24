@@ -108,8 +108,8 @@ spec:
       service: poetry-lol
       upstream: poetry-lol:1927
       health: /healthz
-    - id: poetry-lol-publisher
-      host: kyiv-syntax.poetry.lol
+    - id: poetry-lol-publishers
+      host: "*.poetry.lol"
       pathPrefix: /
       stripPrefix: false
       service: poetry-lol

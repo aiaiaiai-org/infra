@@ -523,6 +523,14 @@ jobs:
           docker run --rm infra-edge-caddy:ci caddy list-modules | grep -Fx 'dns.providers.cloudflare'
           docker save infra-edge-caddy:ci | gzip > edge-caddy-image.tar.gz
 
+      - name: Validate poetry wildcard Caddy candidate
+        run: |
+          set -Eeuo pipefail
+          candidate="$RUNNER_TEMP/poetry-ingress.Caddyfile"
+          { cat deploy/nilx-public-edge/Caddyfile; printf '\n'; cat deploy/poetry-lol/poetry.Caddyfile; } > "$candidate"
+          docker run --rm -i --env CF_API_TOKEN=0123456789012345678901234567890123456789 \
+            infra-edge-caddy:ci caddy validate --config /dev/stdin --adapter caddyfile < "$candidate"
+
       - name: Validate Compose contract
         run: |
           cp deploy/edge/env.example deploy/edge/.env

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # © 2026 aiaiaiai · aiaiaiai.org
 # SPDX-License-Identifier: MPL-2.0
-# Append only the reviewed poetry hosts to the existing edge-dev-1 ingress.
+# Append only the reviewed poetry apex and wildcard to the existing edge-dev-1 ingress.
 set -Eeuo pipefail
 umask 077
 operation="${1:-}"
@@ -29,19 +29,32 @@ candidate="$work/candidate.Caddyfile"
 cp "$live" "$original"
 
 # Refuse to overwrite a previously configured poetry host, including an alias.
-if grep -Eiq '(^|[[:space:],])([[:alnum:]_-]+\.)?poetry\.lol([[:space:],:{]|$)' "$original"; then
+if grep -Eiq '(^|[[:space:],])([[:alnum:]_*-]+\.)?poetry\.lol([[:space:],:{]|$)' "$original"; then
   echo 'A poetry.lol route already exists; inspect it before changing ingress.' >&2
   exit 1
 fi
 { cat "$original"; printf '\n'; cat "$snippet"; } >"$candidate"
 cmp -s -n "$(stat -c %s "$original")" "$original" "$candidate"
-image="$(docker inspect -f '{{.Config.Image}}' "$managed")"
-docker run --rm --network "$network" --volume "$candidate:/etc/caddy/Caddyfile:ro" "$image" caddy validate --config /etc/caddy/Caddyfile
+# Use the running ingress binary and environment; do not expose DNS credentials.
+if ! docker exec "$managed" caddy list-modules | grep -Fx 'dns.providers.cloudflare' >/dev/null; then
+  echo 'Managed ingress requires the Cloudflare-enabled Caddy image before wildcard routing.' >&2
+  exit 1
+fi
+if ! docker exec "$managed" sh -ec 'test -n "${CF_API_TOKEN:-}"'; then
+  echo 'Managed ingress requires a securely provisioned CF_API_TOKEN for the poetry.lol DNS zone.' >&2
+  exit 1
+fi
+docker exec -i "$managed" caddy validate --config /dev/stdin --adapter caddyfile < "$candidate"
 
 check_public() {
   local host="$1" path="$2"
   curl --fail --silent --show-error --connect-timeout 4 --max-time 12 \
     --resolve "$host:443:127.0.0.1" "https://$host$path" >/dev/null
+}
+check_unknown_publisher() {
+  local host=poetry-wildcard-probe.poetry.lol
+  test "$(curl --silent --show-error --connect-timeout 4 --max-time 12 \
+    --resolve "$host:443:127.0.0.1" --output /dev/null --write-out '%{http_code}' "https://$host/")" = 404
 }
 check_public nilx.one /
 if [[ "$operation" == validate ]]; then
@@ -50,7 +63,7 @@ if [[ "$operation" == validate ]]; then
 fi
 
 # DNS-only A records, then the running workload, before requesting certificates.
-for host in poetry.lol kyiv-syntax.poetry.lol; do
+for host in poetry.lol kyiv_syntax.poetry.lol kyiv-syntax.poetry.lol poetry-wildcard-probe.poetry.lol; do
   test "$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u)" = 158.220.74.54
 done
 docker exec "$managed" wget -q -T 8 -O /dev/null http://poetry-lol:1927/healthz
@@ -84,15 +97,16 @@ cat "$candidate" > "$live"
 if ! docker exec "$managed" caddy reload --config /etc/caddy/Caddyfile || ! check_public nilx.one /; then
   exit 1
 fi
-for _ in $(seq 1 30); do
+for _ in $(seq 1 60); do
   if check_public poetry.lol /healthz && check_public poetry.lol /eksandr/poems/1703 &&
-     check_public poetry.lol /style.css && check_public kyiv-syntax.poetry.lol / &&
-     check_public kyiv-syntax.poetry.lol /style.css && check_public nilx.one /; then
+     check_public poetry.lol /style.css && check_public kyiv_syntax.poetry.lol / &&
+     check_public kyiv_syntax.poetry.lol /style.css && check_public kyiv-syntax.poetry.lol / &&
+     check_unknown_publisher && check_public nilx.one /; then
     pending=0
     echo "Poetry routes healthy; backup: $backup"
     exit 0
   fi
-  sleep 2
+  sleep 5
 done
 echo 'Poetry route did not pass HTTPS checks; restoring original config.' >&2
 exit 1
