@@ -18,5 +18,7 @@ poetry.lol {
         dns cloudflare {env.CF_API_TOKEN}
         resolvers 1.1.1.1
     }
+    @kyiv_syntax_alias host kyiv_syntax.poetry.lol kyiv-syntax.poetry.lol kyiv-synantax.poetry.lol
+    redir @kyiv_syntax_alias https://ks.poetry.lol{uri} 308
     import poetry_reader
 }
