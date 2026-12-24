@@ -1,14 +1,14 @@
 # © 2026 aiaiaiai · aiaiaiai.org
-name: Validate or activate poetry.lol routes
+name: Manage poetry.lol routes
 on:
   workflow_dispatch:
     inputs:
       operation:
         type: choice
-        options: [validate, activate]
+        options: [validate, activate, rollback]
         default: validate
       confirmation:
-        description: Required for activate — type ACTIVATE POETRY
+        description: Required for activate or rollback — ACTIVATE POETRY or ROLLBACK POETRY
         type: string
         required: false
 permissions:
@@ -36,7 +36,7 @@ jobs:
           SSH_PORT: ${{ vars.SSH_PORT || '22022' }}
         run: |
           set -Eeuo pipefail
-          case "$OPERATION" in validate) ;; activate) test "$CONFIRMATION" = 'ACTIVATE POETRY' ;; *) exit 2 ;; esac
+          case "$OPERATION" in validate) ;; activate) test "$CONFIRMATION" = 'ACTIVATE POETRY' ;; rollback) test "$CONFIRMATION" = 'ROLLBACK POETRY' ;; *) exit 2 ;; esac
           test "$SSH_USER" = deploy
           test -n "$SSH_HOST"
           test -n "$SSH_PRIVATE_KEY"
@@ -56,7 +56,7 @@ jobs:
           target="$SSH_USER@$SSH_HOST"
           remote_dir="$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" 'umask 077; mktemp -d "$HOME/poetry-route.XXXXXX"')"
           [[ "$remote_dir" =~ ^/home/deploy/poetry-route\.[A-Za-z0-9]+$ ]]
-          scp -o BatchMode=yes -o IdentitiesOnly=yes -P "$SSH_PORT" deploy/poetry-lol/{route.sh,poetry.Caddyfile} "$target:$remote_dir/"
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -P "$SSH_PORT" deploy/poetry-lol/{route.sh,render-route.sh,poetry.Caddyfile} "$target:$remote_dir/"
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" "bash '$remote_dir/route.sh' '$OPERATION'"
       - name: Remove ephemeral SSH credentials
         if: always()
