@@ -51,12 +51,17 @@ check_public() {
   curl --fail --silent --show-error --connect-timeout 4 --max-time 12 \
     --resolve "$host:443:127.0.0.1" "https://$host$path" >/dev/null
 }
-check_publisher_alias() {
-  local host="$1"
+check_200() {
+  local host="$1" path="$2"
+  test "$(curl --silent --show-error --connect-timeout 4 --max-time 12 \
+    --resolve "$host:443:127.0.0.1" --output /dev/null --write-out '%{http_code}' "https://$host$path")" = 200
+}
+check_redirect() {
+  local host="$1" target="$2"
   local path="/?ref=alias-probe"
   test "$(curl --silent --show-error --connect-timeout 4 --max-time 12 \
     --resolve "$host:443:127.0.0.1" --output /dev/null \
-    --write-out '%{http_code} %{redirect_url}' "https://$host$path")" = "308 https://ks.poetry.lol$path"
+    --write-out '%{http_code} %{redirect_url}' "https://$host$path")" = "308 https://$target$path"
 }
 check_unknown_publisher() {
   local host=poetry-wildcard-probe.poetry.lol
@@ -70,7 +75,7 @@ if [[ "$operation" == validate ]]; then
 fi
 
 # DNS-only A records, then the running workload, before requesting certificates.
-for host in poetry.lol ks.poetry.lol kyiv_syntax.poetry.lol kyiv-syntax.poetry.lol kyiv-synantax.poetry.lol poetry-wildcard-probe.poetry.lol; do
+for host in poetry.lol www.poetry.lol ks.poetry.lol kyiv_syntax.poetry.lol kyiv-syntax.poetry.lol kyiv-synantax.poetry.lol poetry-wildcard-probe.poetry.lol; do
   test "$(getent ahostsv4 "$host" | awk '{print $1}' | sort -u)" = 158.220.74.54
 done
 docker exec "$managed" wget -q -T 8 -O /dev/null http://poetry-lol:1927/healthz
@@ -105,13 +110,15 @@ if ! docker exec "$managed" caddy reload --config /etc/caddy/Caddyfile || ! chec
   exit 1
 fi
 for _ in $(seq 1 60); do
-  if check_public poetry.lol /healthz && check_public poetry.lol /eksandr/poems/1703 &&
-     check_public poetry.lol /style.css && check_public ks.poetry.lol / &&
-     check_public ks.poetry.lol /style.css &&
-     check_publisher_alias kyiv_syntax.poetry.lol &&
-     check_publisher_alias kyiv-syntax.poetry.lol &&
-     check_publisher_alias kyiv-synantax.poetry.lol &&
-     check_unknown_publisher && check_public nilx.one /; then
+  if check_200 poetry.lol /healthz && check_200 poetry.lol /eksandr/poems/1703 &&
+     check_200 poetry.lol /style.css && check_200 ks.poetry.lol / &&
+     check_200 ks.poetry.lol /style.css &&
+     check_redirect www.poetry.lol poetry.lol &&
+     check_redirect kyiv_syntax.poetry.lol ks.poetry.lol &&
+     check_redirect kyiv-syntax.poetry.lol ks.poetry.lol &&
+     check_redirect kyiv-synantax.poetry.lol ks.poetry.lol &&
+     check_unknown_publisher && check_public nilx.one / &&
+     check_200 poetry.lol /publishers/kyiv-syntax; then
     pending=0
     echo "Poetry routes healthy; backup: $backup"
     exit 0

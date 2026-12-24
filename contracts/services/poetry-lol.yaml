@@ -22,7 +22,7 @@ spec:
     environment:
       - PORT=1927
       - DB_FILE=/data/readers.sqlite
-      - PRESS_LIVE=1
+      - PRESS_LIVE=0
     labels:
       - org.aiaiaiai.product=poetry-lol
       - org.aiaiaiai.service=poetry-lol
