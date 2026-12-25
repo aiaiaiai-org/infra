@@ -56,6 +56,8 @@ jobs:
           target="$SSH_USER@$SSH_HOST"
           remote_dir="$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" 'umask 077; mktemp -d "$HOME/poetry-route.XXXXXX"')"
           [[ "$remote_dir" =~ ^/home/deploy/poetry-route\.[A-Za-z0-9]+$ ]]
+          # The staging directory lives only for this run, whatever its outcome.
+          trap 'ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" "rm -rf -- $remote_dir"' EXIT
           scp -o BatchMode=yes -o IdentitiesOnly=yes -P "$SSH_PORT" deploy/poetry-lol/{route.sh,render-route.sh,poetry.Caddyfile} "$target:$remote_dir/"
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" "bash '$remote_dir/route.sh' '$OPERATION'"
       - name: Remove ephemeral SSH credentials
