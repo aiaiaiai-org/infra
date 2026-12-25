@@ -92,10 +92,8 @@ else
   cmp -s <(without_api_block "$live") <(without_api_block "$candidate")
 fi
 
-image="$(docker inspect -f '{{.Config.Image}}' "$managed")"
-docker run --rm --network nilx-candidate \
-  --volume "$candidate:/etc/caddy/Caddyfile:ro" "$image" \
-  caddy validate --config /etc/caddy/Caddyfile >/dev/null
+# The running listener validates: it has the modules and environment the live file needs.
+docker exec -i "$managed" caddy validate --adapter caddyfile --config - <"$candidate" >/dev/null
 
 # A new or changed collector route must not be activated against an absent or
 # unready workload. Unchanged collector routes do not gate unrelated API changes.

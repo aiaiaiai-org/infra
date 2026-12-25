@@ -125,10 +125,8 @@ nilx_block "$reviewed" >"$new_block"
 replace_nilx_block "$live" "$new_block" >"$candidate"
 # Outside the nilx.one block nothing may differ.
 cmp -s <(without_nilx_block "$live") <(without_nilx_block "$candidate")
-image="$(docker inspect -f '{{.Config.Image}}' "$managed")"
-docker run --rm --network "$network" \
-  --volume "$candidate:/etc/caddy/Caddyfile:ro" "$image" \
-  caddy validate --config /etc/caddy/Caddyfile >/dev/null
+# The running listener validates: it has the modules and environment the live file needs.
+docker exec -i "$managed" caddy validate --adapter caddyfile --config - <"$candidate" >/dev/null
 
 if [[ "$operation" == validate ]]; then
   healthy_nilx
