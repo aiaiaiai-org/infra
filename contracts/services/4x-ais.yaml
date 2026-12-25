@@ -1,0 +1,38 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: 4x-ais
+  owner: aiaiaiai-org/4x-ais
+spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - 4x-ais
+  protocol: http
+  port: 1927
+  health: /healthz
+  # The identity service is the whole host: its OIDC paths are not under a prefix.
+  public:
+    host: auth.aiaiaiai.org
+    pathPrefix: /
+  runtime:
+    kind: container
+    # The secrets live only in the host's runtime.env, imported once together with the database
+    # (docs/workload-state-import.md). The producer's script keeps them and never mints new ones.
+    prepareEnv: deploy/prepare-runtime-env.sh
+    prepareEnvSecrets: true
+    labels:
+      - org.aiaiaiai.product=ais
+      - org.aiaiaiai.service=4x-ais
+    volumes:
+      - 4x-ais-data:/data
+  # A named, owner-approved reconciliation is required; the schedule never delivers it.
+  delivery:
+    mode: manual
+    image: ghcr.io/aiaiaiai-org/4x-ais
+    branch: master
+    signerWorkflow: .github/workflows/publish.yml

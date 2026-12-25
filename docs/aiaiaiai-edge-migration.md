@@ -97,9 +97,9 @@ still changed only by the reviewed route scripts. Consequences:
   `route-validate`, then `route-activate`, replace the one `api.aiaiaiai.org` block with the reviewed one (the file's other sites stay
   byte for byte, a failed reload or an unhealthy nilx.one restores the previous file, and `ingress.before-update.Caddyfile` keeps the
   file from before this update). Deploy the bot first or after; its route answers 502 until it runs.
-- What stays on edge-prod-2 for now: `aiaiaiai-site` (kept as the rollback of the snapshot archive). `4x-ais` is
-  retired from this repository: the live issuer (auth.aiaiaiai.org) is deployed by Railway, so it has no workload
-  contract, no route and no export here. Each remaining workload moves, or is retired, in its own change.
+- What stays on edge-prod-2 for now: `aiaiaiai-site` (kept as the rollback of the snapshot archive). `4x-ais`
+  (auth.aiaiaiai.org) ran on Railway for a while and moves to edge-dev-1 with its state, as described in
+  [`workload-state-import.md`](workload-state-import.md); its delivery is manual. Each remaining workload moves, or is retired, in its own change.
 - `4x-errors` is an independent HTTP collector, with SDKs in producer products and an external Supabase PostgreSQL database.
   The collector has a manual delivery contract on edge-dev-1. Its public API is
   `https://api.aiaiaiai.org/4x-errors/`; `errors.aiaiaiai.org` is reserved for the future dashboard.

@@ -4,9 +4,8 @@
 
 # runtime.prepareEnvSecrets: a workload may name its own prepareEnv's runtime.env as its secret
 # environment, so a service that owns its secrets generates them on the host instead of taking
-# them from a GitHub Environment or an envelope. No shipped contract opts in (the one that did,
-# 4x-ais, is deployed by Railway now), so the test opts a copy of aiaiaiai-site in and exercises
-# the contract validator, the target resolver and the deploy workflow's wiring against it.
+# them from a GitHub Environment or an envelope. The test opts a copy of aiaiaiai-site in, so it
+# does not depend on which shipped contracts do, and exercises the contract validator, the target resolver and the deploy workflow's wiring against it.
 
 require "fileutils"
 require "open3"
@@ -53,19 +52,14 @@ def run(dir, script, *args)
   Open3.capture2e({ "GITHUB_OUTPUT" => nil }, RbConfig.ruby, File.join(dir, "scripts", script), *args)
 end
 
-# The shipped contracts are valid and none opts in: every one is read, not a sample. A copy of one
-# that does is valid too.
-opted_in_shipped = Dir.glob(File.join(ROOT, "contracts", "services", "*.yaml")).select do |path|
-  YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: false).dig("spec", "runtime", "prepareEnvSecrets") == true
-end
-abort("a shipped contract opts in: #{opted_in_shipped.map { |path| File.basename(path) }}") unless opted_in_shipped.empty?
+# The shipped contracts are valid, and so is a copy of one that opts in.
 in_copy(nil, opted_in: false) do |dir|
   output, status = run(dir, "validate-contracts.rb")
   abort("shipped contracts refused:\n#{output}") unless status.success?
   [FIXTURE, "nilxone-identity", "nilxone-web"].each do |workload|
     output, status = run(dir, "resolve-workload-target.rb", workload)
     abort("#{workload} did not resolve:\n#{output}") unless status.success?
-    abort("#{workload}: no shipped contract opts in\n#{output}") unless output.lines.map(&:chomp).include?("prepare_env_secrets=false")
+    abort("#{workload}: its shipped contract does not opt in\n#{output}") unless output.lines.map(&:chomp).include?("prepare_env_secrets=false")
   end
 end
 in_copy do |dir|
