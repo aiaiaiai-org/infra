@@ -65,6 +65,8 @@ jobs:
           bash -n deploy/nilx-public-edge/adopt.sh
           bash -n deploy/nilx-public-edge/public-smoke.sh
           bash -n deploy/nilx-public-edge/route-workloads.sh
+          bash -n deploy/nilx-public-edge/upgrade.sh
+          bash scripts/test-ingress-upgrade.sh
           bash -n deploy/poetry-lol/route.sh
           bash -n deploy/poetry-lol/render-route.sh
           bash scripts/test-poetry-route.sh

@@ -34,10 +34,8 @@ if [[ "$operation" != rollback ]]; then
   docker exec "$managed" wget -q -T 10 -O /dev/null http://aiaiaiai-site-archive:1927/healthz
 fi
 
-image="$(docker inspect -f '{{.Config.Image}}' "$managed")"
-docker run --rm --network nilx-candidate \
-  --volume "$candidate:/etc/caddy/Caddyfile:ro" "$image" \
-  caddy validate --config /etc/caddy/Caddyfile >/dev/null
+# The running listener validates: it has the modules and environment the live file needs.
+docker exec -i "$managed" caddy validate --adapter caddyfile --config - <"$candidate" >/dev/null
 
 healthy_nilx() {
   curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \

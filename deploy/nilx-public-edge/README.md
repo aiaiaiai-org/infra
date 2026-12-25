@@ -78,3 +78,25 @@ file stays byte for byte.
 From then on a delivered build is public as soon as Reconcile delivers it.
 `nilxone-web-candidate` keeps running, unrouted, as the rollback target;
 removing it and `deploy/nilx-web-candidate/` is a separate cleanup.
+
+## Upgrading the listener for DNS-01
+
+**Upgrade edge-dev-1 ingress** (`upgrade.sh`, manual dispatch from Infra `master`)
+replaces the managed Caddy's image with the build of `deploy/edge/Dockerfile`,
+which carries the Cloudflare DNS module, and passes it the `CF_API_TOKEN` secret
+of the `edge-dev-1` Environment. Name, ports, network, TLS volumes and the live
+Caddyfile stay the same. The token is visible through `docker inspect` to whoever
+can use Docker on the server.
+
+- **validate** (default): builds the image on the server and validates the live
+  Caddyfile with it. No container is replaced.
+- **activate**: requires `ACTIVATE` and a separate deploy authorization. Every
+  site behind the listener is down for a few seconds. If a site that answered
+  before does not answer afterwards, the previous container is started again.
+  It is kept, stopped, as `nilx-public-edge-previous`; remove it after review,
+  before a later upgrade.
+- **rollback**: requires `ROLLBACK`. Restores the previous container. It refuses
+  while the live Caddyfile needs the DNS module: remove those routes first.
+
+After an upgrade, the adoption workflow above no longer applies to a live file
+that needs the DNS module.
