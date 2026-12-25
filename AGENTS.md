@@ -37,6 +37,15 @@ irreversible actions outside the repository.
 A merge is not a deploy. Deployment authorization is never implied by merge
 authorization and is single-use unless the user explicitly says otherwise.
 
+### Language
+
+Everything written to GitHub is in English: commit messages, branch names, pull
+request and issue titles and descriptions, reviews and comments, documentation
+and code comments. Product content (interface strings, literary texts, localized
+data) keeps its own language. A repository that uses another language says so in
+a project-specific block of its own `AGENTS.md`. The language of a chat with a
+person does not change this.
+
 ### Repository rules
 
 - Never commit directly to the default branch.
