@@ -42,7 +42,8 @@ exec 9>"$root/nilx-public-edge/upgrade.lock"
 flock -n 9 || fail 'Another ingress upgrade is running.'
 
 test -s "$live" && test ! -L "$live" || fail 'The live Caddyfile is missing.'
-test "$(docker inspect -f '{{.State.Running}}' "$managed")" = true || fail 'The managed ingress is not running.'
+running="$(docker inspect -f '{{.State.Running}}' "$managed")"
+[[ "$running" == true || "$operation" == rollback ]] || fail 'The managed ingress is not running.'
 if exists "$next"; then fail "$next exists; inspect the interrupted upgrade first."; fi
 
 # Refuse a container this script would not recreate faithfully.
@@ -55,21 +56,28 @@ config="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/config"}}{{
 test -n "$data" && test -n "$config" || fail 'The TLS volumes are not named volumes.'
 networks="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$managed" | sed '/^$/d' | tr '\n' ' ')"
 [[ "$networks" == "$network " ]] || fail "Unexpected ingress networks: $networks"
-ports="$(docker inspect -f '{{range $port, $_ := .HostConfig.PortBindings}}{{println $port}}{{end}}' "$managed" | sed '/^$/d' | sort | tr '\n' ' ')"
-[[ "$ports" == '443/tcp 80/tcp ' ]] || fail "Unexpected published ports: $ports"
+ports="$(docker inspect -f '{{range $port, $bindings := .HostConfig.PortBindings}}{{range $bindings}}{{printf "%s %s:%s\n" $port .HostIp .HostPort}}{{end}}{{end}}' "$managed" | sed '/^$/d' | sort | tr '\n' ' ')"
+[[ "$ports" == '443/tcp :443 80/tcp :80 ' ]] || fail "Unexpected published ports: $ports"
 
 answers() {
   local code
   code="$(curl --silent --output /dev/null --write-out '%{http_code}' --connect-timeout 3 --max-time 8 \
-    --resolve "$1:443:127.0.0.1" "https://$1/" || true)"
+    --resolve "$1:443:127.0.0.1" "https://$1/")" || return 1
   [[ -n "$code" && "$code" != 000 && "$code" != 5* ]]
 }
 # Every literal site of the live file that answers now must answer after a swap.
+hosts=()
 sites=()
 while read -r host; do
+  hosts+=("$host")
   if answers "$host"; then sites+=("$host"); fi
 done < <(grep -E '^[a-z0-9][a-z0-9.-]*[a-z0-9](, *[a-z0-9][a-z0-9.-]*[a-z0-9])* \{$' "$live" |
   sed 's/ {$//' | tr ',' '\n' | tr -d ' ' | sort -u)
+# A total outage has no healthy baseline. Require the restored listener to
+# serve all configured literal hosts before discarding the current container.
+if [[ "$operation" == rollback && ${#sites[@]} == 0 ]]; then
+  sites=("${hosts[@]}")
+fi
 (( ${#sites[@]} > 0 )) || fail 'No site of the live ingress answers; fix that before an upgrade.'
 all_answer() {
   local host
@@ -144,7 +152,7 @@ trap restore EXIT
 trap 'exit 130' INT TERM HUP
 
 swapped=true
-docker stop --time 15 "$managed" >/dev/null
+if [[ "$running" == true ]]; then docker stop --time 15 "$managed" >/dev/null; fi
 docker rename "$managed" "$aside"
 docker rename "$replacement" "$managed"
 docker start "$managed" >/dev/null

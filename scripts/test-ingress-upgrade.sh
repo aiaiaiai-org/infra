@@ -25,6 +25,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/flock"
 cat >"$bin/curl" <<'SH'
 #!/usr/bin/env bash
 image="$(cat "$stub/c/$(cat "$stub/running")" 2>/dev/null)"
+if [[ -z "$image" ]]; then exit 7; fi
+if [[ -e "$stub/partial" && "$image" == aiaiaiai-edge-caddy:* ]]; then printf 200; exit 18; fi
 if [[ -e "$stub/new-image-is-broken" && "$image" == aiaiaiai-edge-caddy:* ]]; then echo -n 000; else echo -n 200; fi
 SH
 cat >"$bin/docker" <<'SH'
@@ -34,12 +36,13 @@ case "$1" in
     if [[ "$2" != -f ]]; then [[ -e "$stub/c/$2" ]]; exit; fi
     [[ -e "$stub/c/$4" ]] || exit 1
     case "$3" in
-      *State.Running*) echo true ;;
+      *State.Running*) if [[ -s "$stub/running" ]]; then echo true; else echo false; fi ;;
       '{{range .Mounts}}{{println .Destination}}{{end}}') printf '/etc/caddy/Caddyfile\n/data\n/config\n' ;;
       *'/etc/caddy/Caddyfile'*) realpath "$live" ;;
       *'"/data"'*) echo caddy-data ;;
       *'"/config"'*) echo caddy-config ;;
       *Networks*) echo nilx-candidate ;;
+      *HostIp*) printf '80/tcp %s:80\n443/tcp :443\n' "${bind_ip:-}" ;;
       *PortBindings*) printf '80/tcp\n443/tcp\n' ;;
       '{{.Image}}') cat "$stub/c/$4" ;;
     esac ;;
@@ -97,4 +100,21 @@ run activate || fail activate
 echo '# dns cloudflare' >>"$live"
 ! run rollback || fail 'rolled back to a Caddy that cannot load the live file'
 [[ "$(running)" == "aiaiaiai-edge-caddy:$sha" ]] || fail 'refused rollback changed the listener'
+reset; token
+export bind_ip=127.0.0.1
+! run activate || fail 'widened loopback bindings'
+unset bind_ip
+[[ "$(running)" == stock ]] || fail 'changed listener after binding mismatch'
+
+reset; token; touch "$stub/partial"
+! run activate || fail 'accepted a truncated HTTP 200 response'
+[[ "$(running)" == stock ]] || fail 'partial response did not trigger restoration'
+
+for outage in stopped unresponsive; do
+  reset; token
+  run activate || fail activate
+  if [[ "$outage" == stopped ]]; then : >"$stub/running"; else touch "$stub/new-image-is-broken"; fi
+  run rollback || { cat "$tmp/out"; fail "rollback during $outage outage"; }
+  [[ "$(running)" == stock ]] || fail 'outage recovery failed'
+done
 echo 'Ingress upgrade tests passed.'
