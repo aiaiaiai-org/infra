@@ -15,7 +15,7 @@ poeth.lol {
 
 *.poeth.lol {
     tls {
-        dns cloudflare {env.POETRY_CF_API_TOKEN}
+        dns cloudflare {env.CF_API_TOKEN}
         resolvers 1.1.1.1
     }
     # Publisher hostnames and aliases belong to the application catalog.

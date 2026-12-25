@@ -530,7 +530,7 @@ jobs:
           set -Eeuo pipefail
           candidate="$RUNNER_TEMP/poetry-ingress.Caddyfile"
           bash deploy/poetry-lol/render-route.sh activate deploy/nilx-public-edge/Caddyfile deploy/poetry-lol/poetry.Caddyfile > "$candidate"
-          docker run --rm -i --env POETRY_CF_API_TOKEN=0123456789012345678901234567890123456789 \
+          docker run --rm -i --env CF_API_TOKEN=0123456789012345678901234567890123456789 \
             infra-edge-caddy:ci caddy validate --config /dev/stdin --adapter caddyfile < "$candidate"
 
       - name: Validate Compose contract

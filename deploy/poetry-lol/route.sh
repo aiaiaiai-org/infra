@@ -48,8 +48,8 @@ if [[ "$operation" != rollback ]]; then
     echo 'Managed ingress requires the Cloudflare-enabled Caddy image before wildcard routing.' >&2
     exit 1
   fi
-  if ! docker exec "$managed" sh -ec 'test -n "${POETRY_CF_API_TOKEN:-}"'; then
-    echo 'Managed ingress requires a securely provisioned POETRY_CF_API_TOKEN for the poeth.lol DNS zone.' >&2
+  if ! docker exec "$managed" sh -ec 'test -n "${CF_API_TOKEN:-}"'; then
+    echo 'Managed ingress requires a securely provisioned CF_API_TOKEN for the poeth.lol DNS zone.' >&2
     exit 1
   fi
 fi
