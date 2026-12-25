@@ -65,6 +65,9 @@ jobs:
           bash -n deploy/nilx-public-edge/adopt.sh
           bash -n deploy/nilx-public-edge/public-smoke.sh
           bash -n deploy/nilx-public-edge/route-workloads.sh
+          bash -n deploy/poetry-lol/route.sh
+          bash -n deploy/poetry-lol/render-route.sh
+          bash scripts/test-poetry-route.sh
           bash scripts/test-nilx-route-block.sh
 
       - name: Validate fresh 0x1 Identity bootstrap boundaries
@@ -521,6 +524,14 @@ jobs:
           docker build --file deploy/edge/Dockerfile --tag infra-edge-caddy:ci deploy/edge
           docker run --rm infra-edge-caddy:ci caddy list-modules | grep -Fx 'dns.providers.cloudflare'
           docker save infra-edge-caddy:ci | gzip > edge-caddy-image.tar.gz
+
+      - name: Validate poetry wildcard Caddy candidate
+        run: |
+          set -Eeuo pipefail
+          candidate="$RUNNER_TEMP/poetry-ingress.Caddyfile"
+          bash deploy/poetry-lol/render-route.sh activate deploy/nilx-public-edge/Caddyfile deploy/poetry-lol/poetry.Caddyfile > "$candidate"
+          docker run --rm -i --env POETRY_CF_API_TOKEN=0123456789012345678901234567890123456789 \
+            infra-edge-caddy:ci caddy validate --config /dev/stdin --adapter caddyfile < "$candidate"
 
       - name: Validate Compose contract
         run: |

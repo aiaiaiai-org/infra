@@ -1,0 +1,65 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+name: Manage poeth.lol routes
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [validate, activate, rollback]
+        default: validate
+      confirmation:
+        description: Required for activate or rollback — ACTIVATE POETRY or ROLLBACK POETRY
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: poetry-lol-edge-route
+  cancel-in-progress: false
+jobs:
+  route:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: edge-dev-1
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate inputs and configure SSH
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22022' }}
+        run: |
+          set -Eeuo pipefail
+          case "$OPERATION" in validate) ;; activate) test "$CONFIRMATION" = 'ACTIVATE POETRY' ;; rollback) test "$CONFIRMATION" = 'ROLLBACK POETRY' ;; *) exit 2 ;; esac
+          test "$SSH_USER" = deploy
+          test -n "$SSH_HOST"
+          test -n "$SSH_PRIVATE_KEY"
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          ssh-keyscan -T 10 -p "$SSH_PORT" -H "$SSH_HOST" > "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/known_hosts"
+      - name: Stage reviewed snippet and execute selected operation
+        env:
+          OPERATION: ${{ inputs.operation }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22022' }}
+        run: |
+          set -Eeuo pipefail
+          target="$SSH_USER@$SSH_HOST"
+          remote_dir="$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" 'umask 077; mktemp -d "$HOME/poetry-route.XXXXXX"')"
+          [[ "$remote_dir" =~ ^/home/deploy/poetry-route\.[A-Za-z0-9]+$ ]]
+          # The staging directory lives only for this run, whatever its outcome.
+          trap 'ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" "rm -rf -- $remote_dir"' EXIT
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -P "$SSH_PORT" deploy/poetry-lol/{route.sh,render-route.sh,poetry.Caddyfile} "$target:$remote_dir/"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -p "$SSH_PORT" "$target" "bash '$remote_dir/route.sh' '$OPERATION'"
+      - name: Remove ephemeral SSH credentials
+        if: always()
+        run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
