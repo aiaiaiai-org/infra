@@ -3,7 +3,7 @@ apiVersion: infra.nilx.one/v1
 kind: WorkloadContract
 metadata:
   name: poetry-lol
-  owner: 0x0sky/poetry.lol
+  owner: 0x0sky/poeth.lol
 spec:
   placement:
     target: edge-dev-1
@@ -15,7 +15,7 @@ spec:
   port: 1927
   health: /healthz
   public:
-    host: poetry.lol
+    host: poeth.lol
     pathPrefix: /
   runtime:
     kind: container

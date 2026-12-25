@@ -102,14 +102,14 @@ spec:
       upstream: market-web-production:1927
       health: /health
     - id: poetry-lol
-      host: poetry.lol
+      host: poeth.lol
       pathPrefix: /
       stripPrefix: false
       service: poetry-lol
       upstream: poetry-lol:1927
       health: /healthz
     - id: poetry-lol-publishers
-      host: "*.poetry.lol"
+      host: "*.poeth.lol"
       pathPrefix: /
       stripPrefix: false
       service: poetry-lol

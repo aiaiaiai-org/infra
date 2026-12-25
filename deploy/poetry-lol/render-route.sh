@@ -9,8 +9,8 @@ snippet="${3:-}"
 case "$mode" in validate|activate|rollback) ;; *) exit 2 ;; esac
 test -s "$source_file"
 test -s "$snippet"
-begin='# BEGIN poetry.lol managed route'
-end='# END poetry.lol managed route'
+begin='# BEGIN poeth.lol managed route'
+end='# END poeth.lol managed route'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # Split the existing block, checking marker cardinality and ordering.
@@ -28,15 +28,15 @@ touch "$work/base"
 # A marked block must belong to this workload; do not remove foreign site blocks.
 if grep -Fxq "$begin" "$source_file"; then
   test -s "$work/owned" || { echo 'Empty Poetry route block.' >&2; exit 1; }
-  expected_openings=$'(poetry_reader) {\npoetry.lol {\n*.poetry.lol {'
+  expected_openings=$'(poetry_reader) {\npoeth.lol {\n*.poeth.lol {'
   openings="$(grep -E '^[^[:space:]#}].*\{$' "$work/owned" || true)"
   test "$openings" = "$expected_openings" || { echo 'Unexpected site in Poetry block.' >&2; exit 1; }
   test "$(awk '$1 == "reverse_proxy" {print $2}' "$work/owned")" = poetry-lol:1927 ||
     { echo 'Unexpected upstream in Poetry block.' >&2; exit 1; }
 fi
 # Reject any unowned apex, publisher or wildcard block rather than hijacking it.
-if grep -Eiq '(^|[[:space:],/])([[:alnum:]_*-]+\.)?poetry\.lol([[:space:],:{]|$)' "$work/base"; then
-  echo 'An unmanaged poetry.lol route already exists; inspect it manually.' >&2
+if grep -Eiq '(^|[[:space:],/])([[:alnum:]_*-]+\.)?poeth\.lol([[:space:],:{]|$)' "$work/base"; then
+  echo 'An unmanaged poeth.lol route already exists; inspect it manually.' >&2
   exit 1
 fi
 if [[ "$mode" != rollback ]]; then

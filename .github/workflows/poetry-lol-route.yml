@@ -1,5 +1,5 @@
 # © 2026 aiaiaiai · aiaiaiai.org
-name: Manage poetry.lol routes
+name: Manage poeth.lol routes
 on:
   workflow_dispatch:
     inputs:
