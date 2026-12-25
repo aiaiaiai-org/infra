@@ -3,9 +3,8 @@
 
 # © 2026 aiaiaiai · aiaiaiai.org
 # Checks that shared agent rules and scripts match the canonical source pinned in
-# .github/shared-sync.yml. Two kinds of content may differ per repository: blocks
-# between project-specific markers in AGENTS.md, and comment-only lines carrying
-# copyright or license notices. Everything else must match exactly.
+# .github/shared-sync.yml. Instructions must match byte for byte. Only scripts
+# allow notice and whitespace differences. REPOSITORY.md stays local.
 # Shared file: keep it identical to the canonical source.
 #
 # Usage: check-shared-sync.rb [--latest] [--source-dir DIR]
@@ -20,15 +19,15 @@ Encoding.default_external = Encoding::UTF_8
 
 SHARED_FILES = %w[
   AGENTS.md
+  CLAUDE.md
   scripts/check-commit-attribution.rb
   scripts/test-commit-attribution.rb
   scripts/check-shared-sync.rb
   scripts/test-shared-sync.rb
 ].freeze
 PIN_FILE = '.github/shared-sync.yml'
-MARKERS = ['<!-- project-specific -->', '<!-- /project-specific -->'].freeze
-OPEN_LINE = /^[ \t]*#{Regexp.escape(MARKERS.first)}[ \t]*\n/
-BLOCK = /#{OPEN_LINE}.*?^[ \t]*#{Regexp.escape(MARKERS.last)}[ \t]*(?:\n|\z)/m
+IMPORTS = "@AGENTS.md\n@REPOSITORY.md\n"
+LEGACY_MARKER = %r{<!--\s*/?project-specific\s*-->}i
 NOTICE = %r{\A\s*(?:#|//|<!--).*(?:©|SPDX)}
 
 def git(*args)
@@ -37,13 +36,25 @@ def git(*args)
   out.strip
 end
 
-def shared_text(text, label)
-  stripped = text.gsub(BLOCK, '')
-  if stripped.each_line.any? { |line| MARKERS.include?(line.strip) }
-    abort "#{label}: unbalanced project-specific markers"
+def validate_tree(root)
+  SHARED_FILES.each do |path|
+    file = File.join(root, path)
+    abort "#{file}: missing" unless File.file?(file)
   end
 
-  lines = stripped.lines(chomp: true).grep_v(NOTICE).map(&:rstrip)
+  agents = File.join(root, 'AGENTS.md')
+  rules = File.binread(agents)
+  abort "#{agents}: empty" if rules.strip.empty?
+  abort "#{agents}: move project-specific blocks to REPOSITORY.md" if rules.match?(LEGACY_MARKER)
+
+  entry = File.join(root, 'CLAUDE.md')
+  abort "#{entry}: expected exactly #{IMPORTS.inspect}" unless File.binread(entry) == IMPORTS
+end
+
+def shared_text(path)
+  return File.binread(path) unless path.end_with?('.rb')
+
+  lines = File.readlines(path, chomp: true).grep_v(NOTICE).map(&:rstrip)
   lines.join("\n").gsub(/\n{3,}/, "\n\n").strip
 end
 
@@ -78,12 +89,8 @@ def unified_diff(expected, actual)
 end
 
 def mismatch(path, root)
-  canonical = File.join(root, path)
-  return "#{path}: missing from the canonical source" unless File.file?(canonical)
-  return "#{path}: missing" unless File.file?(path)
-
-  expected = shared_text(File.read(canonical), "canonical #{path}")
-  actual = shared_text(File.read(path), path)
+  expected = shared_text(File.join(root, path))
+  actual = shared_text(path)
   "#{path}: shared content differs\n#{unified_diff(expected, actual)}" unless expected == actual
 end
 
@@ -101,17 +108,17 @@ end
 def hint(source, latest)
   return "#{source} changed: sync these files and update ref in #{PIN_FILE}." if latest
 
-  "Change shared text in #{source} first; keep repository rules in project-specific blocks."
+  "Change shared text in #{source} first; keep repository rules in REPOSITORY.md."
 end
 
 latest = ARGV.delete('--latest')
 source_index = ARGV.index('--source-dir')
 source_dir = source_index && ARGV.fetch(source_index + 1)
 source, ref = read_pin
-SHARED_FILES.each { |path| shared_text(File.read(path), path) if File.file?(path) }
+validate_tree('.')
 
 if source_dir.nil? && source == current_repository
-  puts "#{source} is the canonical source; project-specific markers are balanced"
+  puts "#{source} is the canonical source; shared files validated"
   exit
 end
 
@@ -122,6 +129,7 @@ end
 Dir.mktmpdir do |dir|
   wanted = latest ? 'HEAD' : ref
   resolved = source_dir ? 'local-checkout' : fetch_canonical(source, wanted, dir)
+  validate_tree(source_dir || dir)
   problems = SHARED_FILES.filter_map { |path| mismatch(path, source_dir || dir) }
   puts "Pin #{ref[0, 12]} differs from latest #{resolved[0, 12]}" if latest && ref != resolved
   report(problems, source, resolved, latest)
