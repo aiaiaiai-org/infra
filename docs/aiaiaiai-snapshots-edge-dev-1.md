@@ -94,7 +94,7 @@ rate-limit cases with mocked tools.
    ingress; preserve `nilx.one`, the old Caddy config and TLS volumes.
 6. Verify TLS readiness and DNS records; cut over the two aiaiaiai hostnames
    only with explicit authorization. Verify root, snapshot assets, rollback,
-   and no changes to `nilx.one`, `auth.aiaiaiai.org` (Railway), or Prism.
+   and no changes to `nilx.one`, `auth.aiaiaiai.org`, or Prism.
 7. Publish an approved release tag. The release publisher attests its
    Full CI artifact; Infra automatically stages every verified SemVer tag
    and advances the latest release alias without manual selection.

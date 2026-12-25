@@ -112,8 +112,13 @@ jobs:
       - name: Test prepareEnvSecrets
         run: ruby scripts/test-prepare-env-secrets.rb
 
-      - name: Test AIS ownership (Railway, not infra)
-        run: ruby scripts/test-ais-ownership.rb
+      - name: Test the AIS contract
+        run: ruby scripts/test-ais-contract.rb
+
+      - name: Test the workload state import
+        run: |
+          bash -n deploy/workload/import-state.sh
+          bash scripts/test-import-state.sh
 
       - name: Test Identity operator provenance and production boundary
         run: python3 scripts/test-identity-operator.py

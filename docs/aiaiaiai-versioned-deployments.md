@@ -12,7 +12,7 @@ Status: migration implementation prepared; **not yet activated**. Historical
 - New site origin: `edge-dev-1` (Contabo `158.220.74.54`), reusing
   the running `nilx-public-edge-managed` Caddy as a **shared listener**, with
   a separate `aiaiaiai-site-archive` container and read-only archive volume.
-- Existing AIS on Railway, Prism/HUA on `edge-prod-2`, and `nilx.one`
+- Existing AIS, Prism/HUA on `edge-prod-2`, and `nilx.one`
   are not moved by this site migration.
 - Workflows use only pinned `edge-dev-1` GitHub Environment SSH credentials,
   no source repository PAT.

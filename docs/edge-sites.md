@@ -19,6 +19,10 @@ script, test list or planner case names it.
 
 ## Activation
 
+Dispatch **Route edge site on edge-dev-1** with the host: `validate` changes nothing, `activate` needs its
+confirmation word. A new host's DNS must already resolve to the server, or it cannot obtain a certificate
+and the activation is rolled back. The workflow runs:
+
 ```sh
 ruby scripts/render-edge-site.rb aiaiaiai-dev-edge <host> > <host>.site
 # on edge-dev-1, as deploy:
