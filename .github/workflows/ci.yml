@@ -117,6 +117,9 @@ jobs:
 
       - name: Test Identity operator provenance and production boundary
         run: python3 scripts/test-identity-operator.py
+
+      - name: Test offline BTC paper relay
+        run: python3 -m unittest discover -s deploy/quant-relay
       - name: Check local Bot export handoff
         run: python3 scripts/test-export-nilx-admin-report.py
 
