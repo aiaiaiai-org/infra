@@ -212,7 +212,7 @@ the container starts, enforces `0600` on the `runtime.env` it writes, and
 injects that file into the container as its secret environment.
 
 Because `runtime.env` lives in the host workload directory separately from the
-service's Docker data volume and infra does not back `runtime.env` up, the
+service's Docker data volume and nothing backs `runtime.env` up by itself, the
 producer's script must uphold three invariants:
 
 - generate secrets **only when `runtime.env` does not exist at all**, and only
@@ -226,9 +226,11 @@ producer's script must uphold three invariants:
 A workload that already ran elsewhere brings both with it instead: see
 [`workload-state-import.md`](workload-state-import.md).
 
-After the first deploy, the operator backs `runtime.env` up off-host once.
-Nothing secret passes through infra, GitHub or the registry, and nothing needs
-rotating there. `runtime.prepareEnvSecrets` is mutually exclusive with both
+After the first deploy, the operator takes a
+[recovery copy](workload-state-import.md#a-recovery-copy) with **Export workload
+state**. The host seals it to a key only its owner holds, so nothing secret passes
+through infra, GitHub or the registry in the open, and nothing needs rotating
+there. `runtime.prepareEnvSecrets` is mutually exclusive with both
 `runtime.secrets` and `delivery.envelope`, and `nilxone-identity` keeps its
 injection by name.
 

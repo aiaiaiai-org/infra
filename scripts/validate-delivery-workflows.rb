@@ -75,4 +75,11 @@ pair = telegram.fetch("workflow_dispatch").fetch("inputs")
 %w[core_sha bot_sha].each do |name|
   abort("Telegram delivery requires reviewed #{name}") unless pair.fetch(name)["required"] == true
 end
+# A recovery copy is sealed to the key a reviewed contract names: a dispatch chooses only the workload.
+export = workflow("export-workload-state.yml")
+abort("export-workload-state.yml: must be manual and take only the workload") unless
+  triggers(export).keys == ["workflow_dispatch"] && triggers(export).dig("workflow_dispatch", "inputs").keys == ["workload"]
+abort("export-workload-state.yml: the recipient must come from the server contract") unless
+  export.dig("jobs", "export", "env", "RECIPIENT") == "${{ needs.resolve.outputs.recipient }}" &&
+  export.dig("jobs", "resolve", "outputs", "recipient") == "${{ steps.resolve.outputs.recovery_recipient }}"
 puts "Delivery workflows: wiring validated"

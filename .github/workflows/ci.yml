@@ -120,6 +120,12 @@ jobs:
           bash -n deploy/workload/import-state.sh
           bash scripts/test-import-state.sh
 
+      - name: Test the workload state export
+        run: |
+          bash -n deploy/workload/export-state.sh
+          sh -n deploy/workload/export/snapshot.sh
+          bash scripts/test-export-state.sh
+
       - name: Test Identity operator provenance and production boundary
         run: python3 scripts/test-identity-operator.py
       - name: Check local Bot export handoff

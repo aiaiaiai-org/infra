@@ -1,0 +1,136 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# Takes a recovery copy of the state that exists only on a workload's host, its `runtime.env` and its
+# volume, while the workload runs (docs/workload-state-import.md, "A recovery copy"). The host seals
+# it to the recovery key its server contract publishes, so this runner, the log and the artifact only
+# ever have the ciphertext.
+name: Export workload state
+run-name: Export state of ${{ inputs.workload }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Workload whose contract sets runtime.prepareEnvSecrets and has one volume
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Never while Deploy workload runs for the same workload.
+concurrency:
+  group: deploy-workload-${{ inputs.workload }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve placement from contracts
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      target: ${{ steps.resolve.outputs.target }}
+      recipient: ${{ steps.resolve.outputs.recovery_recipient }}
+      volume: ${{ steps.volume.outputs.volume }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve workload
+        id: resolve
+        env:
+          WORKLOAD: ${{ inputs.workload }}
+        run: ruby scripts/resolve-workload-target.rb "$WORKLOAD"
+
+      - name: Require one volume, secrets kept on the host and a recovery key
+        id: volume
+        env:
+          VOLUMES: ${{ steps.resolve.outputs.volumes }}
+          PREPARE_ENV_SECRETS: ${{ steps.resolve.outputs.prepare_env_secrets }}
+          RECIPIENT: ${{ steps.resolve.outputs.recovery_recipient }}
+        run: |
+          set -Eeuo pipefail
+          test "$PREPARE_ENV_SECRETS" = true
+          test -n "$RECIPIENT"
+          mapfile -t volumes < <(printf '%s' "$VOLUMES" | base64 --decode | sed '/^$/d')
+          test "${#volumes[@]}" = 1
+          echo "volume=${volumes[0]%%:*}" >> "$GITHUB_OUTPUT"
+
+  export:
+    name: Export from the resolved target
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ needs.resolve.outputs.target }}
+      deployment: false
+    env:
+      WORKLOAD: ${{ inputs.workload }}
+      VOLUME: ${{ needs.resolve.outputs.volume }}
+      RECIPIENT: ${{ needs.resolve.outputs.recipient }}
+      IMAGE: workload-state-export:${{ github.run_id }}-${{ github.run_attempt }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build the exporter
+        run: docker build --quiet --tag "$IMAGE" deploy/workload/export
+
+      - name: Configure pinned SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST"
+          [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          SSH_DIR="$RUNNER_TEMP/export-ssh"
+          install -d -m 0700 "$SSH_DIR"
+          (umask 077; printf '%s\n' "$SSH_PRIVATE_KEY" > "$SSH_DIR/id_ed25519")
+          ssh-keygen -y -P '' -f "$SSH_DIR/id_ed25519" >/dev/null
+          if [[ "$SSH_PORT" == 22 ]]; then label="$SSH_HOST"; else label="[$SSH_HOST]:$SSH_PORT"; fi
+          printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$SSH_DIR/known_hosts"
+
+      # The host gets the exporter image and one script, and keeps neither.
+      - name: Copy and seal the state on the host
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/export-ssh"
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519")
+          script=".local/share/aiaiaiai-infra/export-state-$GITHUB_RUN_ID.sh"
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p .local/share/aiaiaiai-infra"
+          scp -q "${opts[@]}" -P "$SSH_PORT" deploy/workload/export-state.sh "$SSH_USER@$SSH_HOST:$script"
+          file="$WORKLOAD-state-$(date -u +%Y%m%dT%H%M%SZ).age"
+          mkdir "$RUNNER_TEMP/sealed"
+          cd "$RUNNER_TEMP/sealed"
+          docker save "$IMAGE" | gzip |
+            ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "status=0; { docker load --quiet >/dev/null && bash '$script' '$WORKLOAD' '$VOLUME' '$IMAGE' '$RECIPIENT'; } || status=\$?; rm -f '$script'; docker image rm '$IMAGE' >/dev/null; exit \$status" > "$file"
+          test "$(head -n 1 "$file")" = age-encryption.org/v1
+          {
+            echo "\`$file\`: $(stat -c %s "$file") bytes, SHA-256 \`$(sha256sum "$file" | cut -d' ' -f1)\`"
+            echo
+            echo 'Only the recovery key opens it. Download the artifact within a day and check that it opens (`docs/workload-state-import.md`).'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the sealed copy for a day
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.workload }}-state
+          path: ${{ runner.temp }}/sealed/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Clean runner material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/export-ssh"
