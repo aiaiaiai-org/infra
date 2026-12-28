@@ -56,6 +56,13 @@ end
 verify(false, "state must be active, provisioning or retired") do |contract|
   contract["spec"]["state"] = "unknown"
 end
+verify(false, "recoveryRecipient must be one ssh-ed25519 public key") do |contract|
+  contract["spec"]["recoveryRecipient"] = "age1notaccepted"
+end
+verify(false, "recoveryRecipient must not be a server's own key") do |contract, root|
+  other = YAML.safe_load(File.read(File.join(root, "contracts", "servers", "edge-dev-1.yaml")))
+  contract["spec"]["recoveryRecipient"] = other.dig("spec", "encryptionRecipient")
+end
 
 verify(false, "is still provisioning") do |_contract, root|
   File.write(File.join(root, "contracts", "edges", "provisional.yaml"), YAML.dump({

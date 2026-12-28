@@ -11,7 +11,9 @@ For each server there is one GitHub Environment in this repository holding only 
 reach that server: `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY` (secrets) and `SSH_PORT`,
 `SSH_HOST_ED25519_PUBKEY` (variables). The same key's public half is published as the
 server's `encryptionRecipient`, so producers can encrypt to it without holding any
-credential. See [`edge-dev-1.md`](edge-dev-1.md) for a server's enrollment.
+credential. A server's `recoveryRecipient` is the public half of a key infra does not hold:
+its owner's, for [recovery copies](workload-state-import.md#a-recovery-copy). See
+[`edge-dev-1.md`](edge-dev-1.md) for a server's enrollment.
 
 Infra also owns the reviewed *shape* of each workload in `contracts/`: its name, port,
 network, health check, public route, which secret names it maps and the fixed non-secret

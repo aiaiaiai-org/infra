@@ -150,6 +150,7 @@ Dir.glob(SERVER_GLOB).sort.each do |path|
           "place it on a live server before deploying it")
   end
   result["target"] = server.dig("metadata", "name")
+  result["recovery_recipient"] = server.dig("spec", "recoveryRecipient").to_s
 end
 abort("workload #{workload} is not placed on any server contract") unless result["target"]
 

@@ -86,17 +86,26 @@ Dir.glob(SERVER_GLOB).sort.each do |path|
     abort("#{path}: workloads must be non-empty strings") unless workloads.any? && workloads.all? { |value| value.is_a?(String) && !value.empty? }
   end
 
-  # The public half of this server's SSH_PRIVATE_KEY. Producers encrypt their secret
-  # envelopes to it; it is public and is the only key material a contract may hold.
-  recipient = spec["encryptionRecipient"]
-  unless recipient.nil?
-    abort("#{path}: encryptionRecipient must be one ssh-ed25519 public key") unless
+  # The only key material a contract may hold, both public halves. encryptionRecipient belongs to this
+  # server's SSH_PRIVATE_KEY: producers encrypt their secret envelopes to it. recoveryRecipient belongs
+  # to a key its owner keeps outside GitHub and every server: Export workload state seals copies to it.
+  %w[encryptionRecipient recoveryRecipient].each do |field|
+    recipient = spec[field]
+    next if recipient.nil?
+
+    abort("#{path}: #{field} must be one ssh-ed25519 public key") unless
       recipient.is_a?(String) && recipient.match?(%r{\Assh-ed25519 [A-Za-z0-9+/]{68}\z})
   end
 
   servers[name] = contract
 end
 abort("server contracts: at least one server is required") if servers.empty?
+# GitHub holds the private half of every server's own key: a recovery copy must not open with one.
+server_keys = servers.values.filter_map { |server| server.dig("spec", "encryptionRecipient") }
+servers.each do |name, server|
+  abort("server #{name}: recoveryRecipient must not be a server's own key") if
+    server_keys.include?(server.dig("spec", "recoveryRecipient"))
+end
 
 services = {}
 Dir.glob(SERVICE_GLOB).sort.each do |path|
