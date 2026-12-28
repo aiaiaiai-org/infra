@@ -50,6 +50,13 @@ spec:
       service: 4x-errors
       upstream: 4x-errors:1927
       health: /ready
+    - id: 4x-ais
+      host: auth.aiaiaiai.org
+      pathPrefix: /
+      stripPrefix: false
+      service: 4x-ais
+      upstream: 4x-ais:1927
+      health: /healthz
     - id: nilxone-identity
       host: ${NILX_WEB_DOMAIN}
       pathPrefix: /api/v1/

@@ -1,0 +1,152 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# Moves the state of a workload from the host it leaves to the server its contract names, once,
+# before its first delivery there (docs/workload-state-import.md). The state arrives sealed to that
+# server's public key; the operator passes the ciphertext's hash from the exporter's own log.
+name: Import workload state
+run-name: Import state of ${{ inputs.workload }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Workload whose contract sets runtime.prepareEnvSecrets and has one volume
+        required: true
+        type: string
+      url:
+        description: HTTPS address of the sealed state
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the sealed state, from the exporter's log
+        required: true
+        type: string
+      confirmation:
+        description: Type IMPORT
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Never while Deploy workload runs for the same workload.
+concurrency:
+  group: deploy-workload-${{ inputs.workload }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve placement from contracts
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      target: ${{ steps.resolve.outputs.target }}
+      volume: ${{ steps.volume.outputs.volume }}
+    steps:
+      - name: Validate the request
+        env:
+          WORKLOAD: ${{ inputs.workload }}
+          URL: ${{ inputs.url }}
+          SHA256: ${{ inputs.sha256 }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -Eeuo pipefail
+          test "$CONFIRMATION" = IMPORT
+          [[ "$WORKLOAD" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "$URL" =~ ^https://[a-z0-9.-]+/[A-Za-z0-9._/-]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve workload
+        id: resolve
+        env:
+          WORKLOAD: ${{ inputs.workload }}
+        run: ruby scripts/resolve-workload-target.rb "$WORKLOAD"
+
+      - name: Require one volume and secrets kept on the host
+        id: volume
+        env:
+          VOLUMES: ${{ steps.resolve.outputs.volumes }}
+          PREPARE_ENV_SECRETS: ${{ steps.resolve.outputs.prepare_env_secrets }}
+        run: |
+          set -Eeuo pipefail
+          test "$PREPARE_ENV_SECRETS" = true
+          mapfile -t volumes < <(printf '%s' "$VOLUMES" | base64 --decode | sed '/^$/d')
+          test "${#volumes[@]}" = 1
+          echo "volume=${volumes[0]%%:*}" >> "$GITHUB_OUTPUT"
+
+  import:
+    name: Import on the resolved target
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ needs.resolve.outputs.target }}
+    env:
+      WORKLOAD: ${{ inputs.workload }}
+      VOLUME: ${{ needs.resolve.outputs.volume }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install age
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+
+      - name: Fetch the sealed state
+        env:
+          URL: ${{ inputs.url }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 1073741824 \
+            --output "$RUNNER_TEMP/state.age" "$URL"
+          echo "$SHA256  $RUNNER_TEMP/state.age" | sha256sum --check --quiet
+
+      - name: Configure pinned SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST"
+          [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          SSH_DIR="$RUNNER_TEMP/import-ssh"
+          install -d -m 0700 "$SSH_DIR"
+          (umask 077; printf '%s\n' "$SSH_PRIVATE_KEY" > "$SSH_DIR/id_ed25519")
+          ssh-keygen -y -P '' -f "$SSH_DIR/id_ed25519" >/dev/null
+          if [[ "$SSH_PORT" == 22 ]]; then label="$SSH_HOST"; else label="[$SSH_HOST]:$SSH_PORT"; fi
+          printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$SSH_DIR/known_hosts"
+
+      # The plaintext exists on the runner only inside this pipe: never in a file, a log or an
+      # artifact. The first pass proves the whole archive opens before the host sees any of it.
+      - name: Open the state into the host
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -Eeuo pipefail
+          SSH_DIR="$RUNNER_TEMP/import-ssh"
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519")
+          age --decrypt --identity "$SSH_DIR/id_ed25519" "$RUNNER_TEMP/state.age" > /dev/null
+          script=".local/share/aiaiaiai-infra/import-state-$GITHUB_RUN_ID.sh"
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p .local/share/aiaiaiai-infra"
+          scp -q "${opts[@]}" -P "$SSH_PORT" deploy/workload/import-state.sh "$SSH_USER@$SSH_HOST:$script"
+          age --decrypt --identity "$SSH_DIR/id_ed25519" "$RUNNER_TEMP/state.age" |
+            ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "status=0; bash '$script' '$WORKLOAD' '$VOLUME' || status=\$?; rm -f '$script'; exit \$status"
+
+      - name: Clean runner material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/import-ssh" "$RUNNER_TEMP/state.age"

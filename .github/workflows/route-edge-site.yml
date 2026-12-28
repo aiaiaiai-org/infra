@@ -1,0 +1,88 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+# Puts one host's block, rendered from the edge contract, into edge-dev-1's managed ingress with
+# deploy/aiaiaiai-edge-dev-1/route-site.sh (docs/edge-sites.md). validate changes nothing. The host
+# comes from the contract, so a new site needs no change here.
+name: Route edge site on edge-dev-1
+run-name: ${{ inputs.operation }} ${{ inputs.host }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: Public host with routes in contracts/edges/aiaiaiai-dev-edge.yaml
+        required: true
+        type: string
+      operation:
+        description: Validate, or explicitly activate
+        required: true
+        type: choice
+        default: validate
+        options: [validate, activate]
+      confirmation:
+        description: Type ACTIVATE to activate
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nilx-public-ingress-edge-dev-1
+  cancel-in-progress: false
+
+jobs:
+  route:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: edge-dev-1
+      deployment: ${{ inputs.operation != 'validate' }}
+    env:
+      HOST: ${{ inputs.host }}
+      OPERATION: ${{ inputs.operation }}
+      SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+    steps:
+      - name: Verify operator intent
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -Eeuo pipefail
+          case "$OPERATION" in
+            validate) test -z "$CONFIRMATION" ;;
+            activate) test "$CONFIRMATION" = ACTIVATE ;;
+            *) exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Render the site from the edge contract
+        run: ruby scripts/render-edge-site.rb aiaiaiai-dev-edge "$HOST" | tee "$RUNNER_TEMP/host.site"
+
+      - name: Validate or activate the site
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST_ED25519_PUBKEY: ${{ vars.SSH_HOST_ED25519_PUBKEY }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$SSH_HOST"
+          [[ "$SSH_HOST_ED25519_PUBKEY" =~ ^ssh-ed25519[[:space:]][A-Za-z0-9+/=]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]+$ ]]
+          SSH_DIR="$RUNNER_TEMP/route-ssh"
+          trap 'rm -rf "$SSH_DIR"' EXIT
+          install -d -m 0700 "$SSH_DIR"
+          (umask 077; printf '%s\n' "$SSH_PRIVATE_KEY" > "$SSH_DIR/id_ed25519")
+          if [[ "$SSH_PORT" == 22 ]]; then label="$SSH_HOST"; else label="[$SSH_HOST]:$SSH_PORT"; fi
+          printf '%s %s\n' "$label" "$SSH_HOST_ED25519_PUBKEY" > "$SSH_DIR/known_hosts"
+          opts=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" -i "$SSH_DIR/id_ed25519")
+          dir='.local/share/aiaiaiai-infra/edge-site-route'
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "install -d -m 0700 '$dir'"
+          scp -q "${opts[@]}" -P "$SSH_PORT" deploy/aiaiaiai-edge-dev-1/route-site.sh "$RUNNER_TEMP/host.site" "$SSH_USER@$SSH_HOST:$dir/"
+          ssh -T "${opts[@]}" -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "bash '$dir/route-site.sh' '$OPERATION' '$dir/host.site'"

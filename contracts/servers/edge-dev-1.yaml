@@ -30,6 +30,7 @@ spec:
     - prism-ai-tts
     - h-ua-bot
     - 4x-errors
+    - 4x-ais
     - nilxone-web
     - nilxone-telegram
     - nilxone-discord

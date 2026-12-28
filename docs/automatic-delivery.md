@@ -56,7 +56,7 @@ no deployment credential is selected for them:
   is active (`scripts/lib/live_copy.rb`, `scripts/resolve-on-live-copy.rb`).
 
 `edge-prod-1` and `edge-prod-2` are retired (owner, 2026-11-26): `edge-dev-1` is
-the one VPS, and `4x-ais` is deployed by Railway, not by this repository.
+the one VPS. `4x-ais` is delivered there manually ([state import](workload-state-import.md)).
 
 Not covered yet: workflows that name a retired Environment themselves (debug,
 backup, migration, ingress deploy and similar) and the retired servers'
@@ -222,6 +222,9 @@ producer's script must uphold three invariants:
 - refuse a missing, empty, or malformed value in an existing `runtime.env`
   rather than minting or replacing it: rotating a key a product's identifiers
   or password hashes derive from is damage, not a fix.
+
+A workload that already ran elsewhere brings both with it instead: see
+[`workload-state-import.md`](workload-state-import.md).
 
 After the first deploy, the operator backs `runtime.env` up off-host once.
 Nothing secret passes through infra, GitHub or the registry, and nothing needs

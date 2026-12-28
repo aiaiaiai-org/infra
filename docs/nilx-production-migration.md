@@ -29,7 +29,7 @@ rollback.
    `/data/identity.db`. Transfer data and the **server-owned signing and
    password secrets** through a protected, verified, consistent backup/restore.
    Do not create a fresh identity store or reset secrets during cutover.
-   AIS on Railway is not evidence that the legacy API has been migrated.
+   A live AIS is not evidence that the legacy API has been migrated.
 3. The Web PMTiles basemap and terrain data. Docker volumes are local to a
    host even when named identically. Validate style JSON, range requests and
    terrain URLs after transfer or independent bootstrap.
@@ -58,7 +58,7 @@ Required target after application readiness:
 | `nilx.one` (zone apex, A) | `158.220.74.54` |
 | `*.nilx.one` | proxied CNAME → `nilx.one` (unchanged) |
 | `0xda-market.nilx.one` | Inherit wildcard to new 0x1 ingress, or use an exact record targeting that ingress |
-| `auth.aiaiaiai.org` | Railway, unchanged |
+| `auth.aiaiaiai.org` | Its own move: [workload-state-import.md](workload-state-import.md) |
 
 The current Infra `deploy/edge/cloudflare-wildcard.sh` ensures a **proxied
 CNAME** `*.nilx.one → nilx.one`. Moving the apex therefore also moves
@@ -92,7 +92,7 @@ is no longer needed.
 6. With separate owner authorization, update the correct apex origin
    record in Cloudflare. If Market has an exact DNS override, change
    that origin as part of the same coordinated cutover; preserve the
-   wildcard CNAME and the unrelated Railway AIS DNS.
+   wildcard CNAME and the unrelated AIS DNS.
 7. Verify public HTTPS and session continuity, retain old server for
    rollback, then retire old 0x1 backends in separate changes.
 
