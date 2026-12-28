@@ -163,6 +163,21 @@ abort error unless watcher_env
 abort "watcher received more than the database URL" unless
   watcher_env == ["TRADING_LAB_DATABASE_URL=postgres://market:x@market-postgres-production:1927/market\n"]
 
+# The BTC paper capture: public data and its own volume, never a secret or the database.
+capture = load_contract.call("contracts/services/market-trading-lab-quant.yaml")
+cap = capture.fetch("spec")
+abort "capture owner" unless capture.dig("metadata", "owner") == "0xda-market/trading-lab"
+abort "invalid capture settings" unless
+  cap["deployment"] == "production" && cap["network"] == "nilx-candidate" && cap["aliases"] == ["market-trading-lab-quant"] &&
+  cap["healthKind"] == "process" && !cap.key?("public") && cap["delivery"] == production_delivery.merge("after" => ["market-trading-lab"]) &&
+  cap.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab capture-quant /var/lib/quant 2016] &&
+  cap.dig("runtime", "volumes") == ["market-trading-lab-quant:/var/lib/quant"]
+abort "capture must hold no secret and no setting" if %w[secrets secretsFrom environment].any? { |key| cap.fetch("runtime").key?(key) }
+abort "capture may run only its report" unless cap["jobs"] ==
+  { "quant-report" => { "command" => %w[bundle exec ruby bin/trading-lab quant-report /var/lib/quant], "requesters" => ["0xda-market/trading-lab"] } }
+abort "missing capture placement" unless server.dig("spec", "workloads").include?("market-trading-lab-quant")
+abort "capture must not have a public route" if edge.dig("spec", "routes").any? { |route| route["service"] == "market-trading-lab-quant" }
+
 # Development deliberately has no research database (docs/market-trading-lab.md).
 abort "development Trading Lab must not get a database" if dev.dig("runtime", "secrets").any? { |entry| entry.include?("DATABASE") }
 
