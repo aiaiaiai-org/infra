@@ -43,6 +43,9 @@ spec:
       - org.aiaiaiai.product=0xda-market
       - org.aiaiaiai.service=trading-lab-quant
   delivery:
+    # A release must not interrupt the recording. Only a Reconcile deliveries run that names this
+    # workload updates it, and that run restarts the capture.
+    mode: manual
     image: ghcr.io/0xda-market/trading-lab
     branch: master
     signerWorkflow: .github/workflows/deploy-production.yml
