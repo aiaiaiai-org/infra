@@ -1,0 +1,52 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-trading-lab-quant
+  owner: 0xda-market/trading-lab
+spec:
+  # The server this workload belongs on; contracts/servers/edge-dev-1.yaml places it there.
+  placement:
+    target: edge-dev-1
+  # Trading Lab may ask for the paper result of everything recorded (Relay jobs,
+  # docs/producer-jobs.md). It prints totals per model and the capture's coverage.
+  jobs:
+    quant-report:
+      command: [bundle, exec, ruby, bin/trading-lab, quant-report, /var/lib/quant]
+      requesters:
+        - 0xda-market/trading-lab
+  deployment: production
+  network: nilx-candidate
+  aliases:
+    - market-trading-lab-quant
+  # Nothing listens: the capture only reads the public OKX index and public Polymarket data and
+  # writes to its own volume. Health is the process staying up. Paper only: it places no order.
+  protocol: tcp
+  port: 1927
+  healthKind: process
+  runtime:
+    kind: container
+    # 2016 five-minute windows are one week. The restart policy then starts the next week in the
+    # same directory, about 0.5 GB each, until this contract is retired. Run one instance only.
+    command:
+      - bundle
+      - exec
+      - ruby
+      - bin/trading-lab
+      - capture-quant
+      - /var/lib/quant
+      - '2016'
+    # It holds no secret, no database and no exchange key.
+    volumes:
+      - market-trading-lab-quant:/var/lib/quant
+    labels:
+      - org.aiaiaiai.product=0xda-market
+      - org.aiaiaiai.service=trading-lab-quant
+  delivery:
+    image: ghcr.io/0xda-market/trading-lab
+    branch: master
+    signerWorkflow: .github/workflows/deploy-production.yml
+    tagPrefix: production-
+    # Delivered only once these workloads' current releases are delivered.
+    after:
+      - market-trading-lab

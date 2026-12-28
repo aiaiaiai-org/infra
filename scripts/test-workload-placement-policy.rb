@@ -48,6 +48,7 @@ reject_cross_edge_placement("market-trading-lab", "edge-dev-1", "edge-prod-2", "
 reject_cross_edge_placement("market-trading-lab-lead-watcher", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-trading-lab-lead-screener", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-trading-lab-okx-collector", "edge-dev-1", "edge-prod-2", "edge-dev-1")
+reject_cross_edge_placement("market-trading-lab-quant", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 reject_cross_edge_placement("market-postgres-production", "edge-dev-1", "edge-prod-2", "edge-dev-1")
 
 # A new client on edge-dev-1 is yaml only: its contract names the server and the server lists it.
