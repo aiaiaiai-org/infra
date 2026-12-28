@@ -169,7 +169,7 @@ cap = capture.fetch("spec")
 abort "capture owner" unless capture.dig("metadata", "owner") == "0xda-market/trading-lab"
 abort "invalid capture settings" unless
   cap["deployment"] == "production" && cap["network"] == "nilx-candidate" && cap["aliases"] == ["market-trading-lab-quant"] &&
-  cap["healthKind"] == "process" && !cap.key?("public") && cap["delivery"] == production_delivery.merge("after" => ["market-trading-lab"]) &&
+  cap["healthKind"] == "process" && !cap.key?("public") && cap["delivery"] == production_delivery.merge("mode" => "manual", "after" => ["market-trading-lab"]) &&
   cap.dig("runtime", "command") == %w[bundle exec ruby bin/trading-lab capture-quant /var/lib/quant 2016] &&
   cap.dig("runtime", "volumes") == ["market-trading-lab-quant:/var/lib/quant"]
 abort "capture must hold no secret and no setting" if %w[secrets secretsFrom environment].any? { |key| cap.fetch("runtime").key?(key) }
