@@ -23,6 +23,9 @@ spec:
     # No public route. Only workloads on nilx-candidate can reach the private service.
     environment:
       - PORT=1927
+    # The BTC paper capture's volume. The service only reads it and scores the recorded windows.
+    volumes:
+      - market-trading-lab-quant:/var/lib/quant:ro
     # Trading Lab is part of production Market: both values come from Core's envelope, so
     # Trading Lab holds no production secret and no database password of its own. Its
     # tables live in the trading_lab schema of Market's database (docs/market-trading-lab.md).

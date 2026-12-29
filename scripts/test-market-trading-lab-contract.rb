@@ -30,6 +30,7 @@ production_delivery = { "image" => "ghcr.io/0xda-market/trading-lab", "branch" =
 abort "invalid production Trading Lab delivery" unless spec["delivery"] == production_delivery
 abort "Trading Lab must not declare a public origin" if spec.key?("public")
 abort "unexpected Trading Lab environment" unless runtime.fetch("environment") == ["PORT=1927"]
+abort "Trading Lab may only read the BTC paper capture's volume" unless runtime["volumes"] == ["market-trading-lab-quant:/var/lib/quant:ro"]
 abort "Trading Lab must take its secrets from Core's envelope" unless runtime["secretsFrom"] == "market-api-production"
 abort "unexpected Trading Lab secret allowlist" unless
   runtime.fetch("secrets") == ["TRADING_LAB_SERVICE_TOKEN=TRADING_LAB_SERVICE_TOKEN", "TRADING_LAB_DATABASE_URL=MARKET_DATABASE_URL"]

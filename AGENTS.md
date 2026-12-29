@@ -116,21 +116,21 @@ on it. A plan, a prompt or a chat is not a fact in this sense.
 | Identity      | Is a co-author when                                                            |
 | ------------- | ------------------------------------------------------------------------------ |
 | Agent account | it authored at least one commit in the pull request                            |
-| Tool          | it wrote part of a commit, or it published a signed review on the pull request |
+| Tool          | it wrote part of a commit, or its authorship of a published review is established |
 | Human account | it opened the pull request, or it wrote part of a commit                       |
 
 On each branch commit:
 
 - `Assisted-by: <Tool>`, one line for each tool that wrote part of that commit;
-- `Co-authored-by: <Tool> <address>` for the same tools, with the address from
-  the tool's own trailer;
+- `Co-authored-by: <Tool> <address>` for those tools when their actual attribution
+  address is available from the tool itself; never invent an address;
 - `Co-authored-by: <Name> <address>` for any other account that wrote part of it.
 
 On the squash or merge commit:
 
 - keep every `Assisted-by` and `Co-authored-by` line from the branch commits;
-- add every tool that published a review, the human account that opened the pull
-  request, and the agent account;
+- add every tool whose review authorship is established, the human account that
+  opened the pull request, and the agent account, using verified attribution addresses;
 - name each identity once, and leave out the account that GitHub records as the
   author of that commit. In a squash merge that is usually the human account:
   it is credited as the author, so it gets no trailer.
@@ -145,7 +145,8 @@ Rules for both:
   click without a review text gives none either.
 - Do not add an identity to earn a badge or to pass a check. Do not create
   commits, rewrite merged history or change the merge method for credit.
-- CI can check the form of a trailer. It cannot check that the work happened.
+- An attribution audit can check the form of a trailer or review declaration.
+  It cannot authenticate the declared tool or establish that the work happened.
   Compare the trailers with the actual commits and reviews before the merge, and
   read the merged commit back afterwards.
 
@@ -153,11 +154,17 @@ Rules for both:
 
 - Start a review with `**Review by <Tool>**`, then give the full SHA of the
   reviewed head. Name the tool that wrote the change when it is known.
-- Never publish an agent review from the human account. The agent account may
-  publish it when the signature names the tool. Where the repository has
-  `.github/agent-identities.yml`, that file lists the tools and the accounts they
-  may use. If the tool is not listed there, return the findings to the person
-  and publish nothing.
+- Never publish an agent review from the human account. Use the authorized
+  agent account and name the tool that actually performed the review.
+- Review and attribution formats are tool- and account-independent. Do not
+  require a repository list of named accounts, tools or email addresses.
+  Any contributor may review; a self-declared tool signature is not proof of
+  that tool's authorship. An unverified attribution must not be credited as
+  established or used to satisfy an independent-review requirement.
+- Technical CI must not depend on mutable review comments or reviewer identity.
+  Run attribution checks and report their findings separately; missing or
+  malformed review metadata is an advisory finding, never a reason to fail
+  technical CI. Required approvals and engineering review still apply.
 - Publish a comment review, not an approval. Never dismiss a blocking review or
   bypass a required one.
 - A tool that reviews its own change does not give an independent review, even
