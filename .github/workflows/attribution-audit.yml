@@ -1,0 +1,54 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+
+name: Attribution audit
+
+# Separate from technical CI. Review metadata is mutable and may be supplied
+# by any contributor; it must not be a technical merge gate.
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: attribution-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Attribution (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test attribution checkers
+        run: |
+          ruby scripts/test-commit-attribution.rb
+          ruby scripts/test-review-attribution.rb
+
+      - name: Audit commit trailer format
+        if: github.event.pull_request != null
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ruby scripts/check-commit-attribution.rb
+
+      - name: Audit declared review attribution
+        if: always() && github.event.pull_request != null
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: ruby scripts/audit-review-attribution.rb
