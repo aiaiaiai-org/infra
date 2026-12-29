@@ -72,6 +72,27 @@ market-trading-lab-development            no database
 - **Growth.** The OKX collector writes about 345,000 rows a day at its defaults. There is no retention yet; watch the volume's disk on edge-dev-1.
 - **Backups.** Market's backup (`docs/market-postgres-production.md`, step 3) is a dump of the `market` database, so it covers the `trading_lab` schema too; its restore test must include it.
 
+### Activate and verify the BTC paper mount
+
+A volume-only contract change does not trigger delivery of `market-trading-lab`.
+The reconciler can skip an already delivered image even when the mount is missing.
+
+1. After merge, check the running service image on `edge-dev-1` against the verified
+   release containing 0xda-market/trading-lab#98. Inspect both running containers
+   with `docker inspect --format '{{json .Mounts}}' <container>`. At `/var/lib/quant`
+   both must show the named volume `market-trading-lab-quant`, with `RW=false` on
+   the service and `RW=true` on the capture.
+2. If the service was delivered before the contract and lacks the read-only mount,
+   obtain redelivery approval and dispatch **Reconcile deliveries** with
+   `workload=market-trading-lab` and `force=true`. Wait for success and repeat
+   step 1. Never force or restart `market-trading-lab-quant` for this change.
+3. Once the capture has an accepted window, check that UID 10001 in the service
+   can read its `/var/lib/quant/<epoch>/row.jsonl`. From the private network, call
+   `GET /v1/paper/quant` with the service bearer token. Keep the token out of logs.
+   After scoring catches up, require HTTP 200, `complete=true` and
+   `windows.recorded > 0`. Check that new accepted windows advance the results.
+   Until an accepted window exists, the data check is pending even if health is green.
+
 ### Production activation order (automatic after contract approval)
 
 1. **Market first.** The scheduled reconciler updates the running production Core from attested images. Bootstrap `market-postgres-production`, verify an encrypted off-host backup and isolated restore, then explicitly dispatch **Reconcile deliveries** for `workload=market-api-production` and verify successful Core delivery. Although the Trading Lab consumer contracts are valid with this staged producer, their `secretsFrom` resolution fails closed until the producer has a successful delivery record.
