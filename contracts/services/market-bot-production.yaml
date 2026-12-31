@@ -36,8 +36,11 @@ spec:
       - NILX_IDENTITY_URL=https://nilx.one
       - NILX_LINK_URL=https://nilx.one/
       - OKX_DEMO_SOCKET=/run/okx-demo/worker.sock
+      # Real funds stay off: the bot uses this socket only with OKX_LIVE_ENABLED=yes (docs/market-okx-live.md).
+      - OKX_LIVE_SOCKET=/run/live/worker.sock
     volumes:
       - market-okx-demo-ipc:/run/okx-demo:ro
+      - market-okx-live-ipc:/run/live:ro
       - market-bot-production-state:/data
     secrets:
       - TELEGRAM_BOT_TOKEN=TELEGRAM_BOT_TOKEN

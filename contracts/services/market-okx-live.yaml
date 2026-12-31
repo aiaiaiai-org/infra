@@ -1,0 +1,38 @@
+# © 2026 aiaiaiai · aiaiaiai.org
+apiVersion: infra.nilx.one/v1
+kind: WorkloadContract
+metadata:
+  name: market-okx-live
+  owner: 0xda-market/telegram-bot
+spec:
+  placement:
+    target: edge-dev-1
+  deployment: production
+  network: nilx-candidate
+  aliases: [market-okx-live]
+  # Contract placeholder only. The worker binds a Unix socket and no TCP port.
+  protocol: tcp
+  port: 1927
+  healthKind: container
+  runtime:
+    kind: container
+    command: [python3, /app/worker.py]
+    volumes:
+      - market-okx-live-state:/state
+      - market-okx-live-ipc:/run/live
+    environment:
+      - LIVE_ENABLED=yes
+      # Transfers, buys and sells requested in 24 hours, all added up. Not a loss limit.
+      - LIVE_CAP_USDT=50
+    secrets:
+      - LIVE_CHAT=LIVE_CHAT
+      - LIVE_UID=LIVE_UID
+      - LIVE_KEY=LIVE_KEY
+      - LIVE_SECRET=LIVE_SECRET
+      - LIVE_PASSPHRASE=LIVE_PASSPHRASE
+  # Real funds: never delivered by the schedule.
+  delivery:
+    mode: manual
+    image: ghcr.io/0xda-market/okx-live
+    branch: master
+    signerWorkflow: .github/workflows/publish-okx-live.yml

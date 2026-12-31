@@ -42,6 +42,7 @@ spec:
     - market-api-production
     - market-bot-production
     - market-okx-demo
+    - market-okx-live
     - market-webapp-production
     - market-web-production
     - market-trading-lab

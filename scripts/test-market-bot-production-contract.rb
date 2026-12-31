@@ -119,3 +119,32 @@ Dir.glob(File.join(root, "contracts/services/*.yaml")).each do |path|
   expected = File.basename(path) == "market-bot-production.yaml" ? ["market-okx-demo-ipc:/run/okx-demo:ro"] : []
   abort "unexpected access to demo volumes in #{path}" unless mounts.grep(/\Amarket-okx-demo-/) == expected
 end
+
+# The live worker holds real exchange keys. Only it has them and its state; the bot has its socket.
+live = load_contract.call("contracts/services/market-okx-live.yaml")
+worker = live.fetch("spec")
+run = worker.fetch("runtime")
+abort "wrong live placement" unless live.dig("metadata", "owner") == bot.dig("metadata", "owner") &&
+  worker["placement"] == spec["placement"] && server.dig("spec", "workloads").include?("market-okx-live")
+abort "unexpected live ingress" unless worker["deployment"] == "production" &&
+  worker["healthKind"] == "container" && !worker.key?("public") && !worker.key?("jobs") && !worker.key?("diagnostics") &&
+  edge.dig("spec", "routes").none? { |r| r["service"] == "market-okx-live" }
+abort "real funds need a manual delivery" unless worker["delivery"] == {
+  "mode" => "manual", "image" => "ghcr.io/0xda-market/okx-live",
+  "branch" => "master", "signerWorkflow" => ".github/workflows/publish-okx-live.yml"
+}
+abort "unexpected live entrypoint" unless run["command"] == %w[python3 /app/worker.py]
+abort "incorrect live mounts" unless run["volumes"].sort == %w[market-okx-live-ipc:/run/live market-okx-live-state:/state]
+cap = run["environment"].filter_map { |entry| entry[/\ALIVE_CAP_USDT=(\d+)\z/, 1] }
+abort "the live cap must be 1 to 100 USDT" unless cap.size == 1 && (1..100).cover?(cap.first.to_i)
+abort "unexpected live secret" unless !run.key?("secretsFrom") &&
+  run["secrets"].sort == %w[CHAT KEY PASSPHRASE SECRET UID].map { |key| "LIVE_#{key}=LIVE_#{key}" }
+abort "the bot must not turn on real funds here" if environment.any? { |entry| entry.start_with?("OKX_LIVE_ENABLED=") }
+Dir.glob(File.join(root, "contracts/services/*.yaml")).each do |path|
+  next if File.basename(path) == "market-okx-live.yaml"
+
+  other = YAML.safe_load(File.read(path)).dig("spec", "runtime") || {}
+  expected = File.basename(path) == "market-bot-production.yaml" ? ["market-okx-live-ipc:/run/live:ro"] : []
+  abort "unexpected access to live volumes in #{path}" unless Array(other["volumes"]).grep(/\Amarket-okx-live-/) == expected
+  abort "live credentials in #{path}" if Array(other["secrets"]).grep(/LIVE_(KEY|SECRET|PASSPHRASE)/).any?
+end
