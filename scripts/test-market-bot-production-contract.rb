@@ -79,8 +79,6 @@ abort "production upstream health check must use contract port" unless
 abort "development bot health check must stay on test port" unless
   upstream_checks.include?("http://market-bot-development:10000/health")
 
-puts "production bot release contract verified"
-
 identity = load_contract.call("contracts/services/nilxone-identity.yaml")
 core = load_contract.call("contracts/services/market-api-production.yaml")
 abort "Identity must receive the same partner read token" unless identity.dig("spec", "delivery", "envelope").include?("PARTNER_LOOKUP_TOKEN")
@@ -120,7 +118,7 @@ Dir.glob(File.join(root, "contracts/services/*.yaml")).each do |path|
   abort "unexpected access to demo volumes in #{path}" unless mounts.grep(/\Amarket-okx-demo-/) == expected
 end
 
-# The live worker holds real exchange keys. Only it has them and its state; the bot has its socket.
+# Keep the live worker isolated until a separate activation change.
 live = load_contract.call("contracts/services/market-okx-live.yaml")
 worker = live.fetch("spec")
 run = worker.fetch("runtime")
@@ -133,18 +131,28 @@ abort "real funds need a manual delivery" unless worker["delivery"] == {
   "mode" => "manual", "image" => "ghcr.io/0xda-market/okx-live",
   "branch" => "master", "signerWorkflow" => ".github/workflows/publish-okx-live.yml"
 }
-abort "unexpected live entrypoint" unless run["command"] == %w[python3 /app/worker.py]
+abort "unexpected live runtime" unless run.keys.sort == %w[command environment kind secrets volumes] &&
+  run["kind"] == "container" && run["command"] == %w[python3 /app/worker.py] &&
+  worker["aliases"] == ["market-okx-live"] && worker["network"] == "nilx-candidate"
 abort "incorrect live mounts" unless run["volumes"].sort == %w[market-okx-live-ipc:/run/live market-okx-live-state:/state]
-cap = run["environment"].filter_map { |entry| entry[/\ALIVE_CAP_USDT=(\d+)\z/, 1] }
-abort "the live cap must be 1 to 100 USDT" unless cap.size == 1 && (1..100).cover?(cap.first.to_i)
-abort "unexpected live secret" unless !run.key?("secretsFrom") &&
-  run["secrets"].sort == %w[CHAT KEY PASSPHRASE SECRET UID].map { |key| "LIVE_#{key}=LIVE_#{key}" }
-abort "the bot must not turn on real funds here" if environment.any? { |entry| entry.start_with?("OKX_LIVE_ENABLED=") }
+abort "unexpected live settings or cap" unless run.fetch("environment").sort == %w[LIVE_CAP_USDT=50 LIVE_ENABLED=yes]
+abort "unexpected live secret" unless
+  run.fetch("secrets").sort == %w[CHAT KEY PASSPHRASE SECRET UID].map { |key| "LIVE_#{key}=LIVE_#{key}" }
+
+# A read-only socket mount still permits RPC. The production bot must have no access yet.
 Dir.glob(File.join(root, "contracts/services/*.yaml")).each do |path|
   next if File.basename(path) == "market-okx-live.yaml"
 
-  other = YAML.safe_load(File.read(path)).dig("spec", "runtime") || {}
-  expected = File.basename(path) == "market-bot-production.yaml" ? ["market-okx-live-ipc:/run/live:ro"] : []
-  abort "unexpected access to live volumes in #{path}" unless Array(other["volumes"]).grep(/\Amarket-okx-live-/) == expected
-  abort "live credentials in #{path}" if Array(other["secrets"]).grep(/LIVE_(KEY|SECRET|PASSPHRASE)/).any?
+  service = YAML.safe_load(File.read(path)).fetch("spec")
+  other = service.fetch("runtime", {})
+  abort "unexpected access to live volumes in #{path}" if Array(other["volumes"]).grep(/\Amarket-okx-live-/).any?
+  abort "unexpected live envelope access in #{path}" if other["secretsFrom"] == "market-okx-live"
+
+  names = Array(other["environment"]).map { |entry| entry.split("=", 2).first }
+  names.concat(Array(other["secrets"]).flat_map { |mapping| mapping.split("=", 2) })
+  names.concat(Array(other["producerEnvironment"]))
+  names.concat(Array(service.dig("delivery", "envelope")))
+  abort "unexpected live inputs in #{path}" if names.grep(/\A(?:OKX_)?LIVE_(?:CHAT|UID|KEY|SECRET|PASSPHRASE|SOCKET|ENABLED|CAP_USDT)\z/).any?
 end
+
+puts "production bot release contract verified"
